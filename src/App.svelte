@@ -11,8 +11,10 @@
   import type {
     AppSettings,
     AppUpdateState,
+    AudioDeviceList,
     AudioSourceMode,
     CandidateProfile,
+    DisplayMonitorInfo,
     CaptureRect,
     ChatSession,
     ExternalSttAvailability,
@@ -63,6 +65,8 @@
   let apiKeysConfigured = $state<Record<string, boolean>>({});
   let externalStt = $state<ExternalSttAvailability>({ hex: null, handy: null });
   let remoteConsoleUrl = $state<string>('');
+  let audioDevices = $state<AudioDeviceList>({ microphones: [], outputs: [] });
+  let displayMonitors = $state<DisplayMonitorInfo[]>([]);
   let whisperModels = $state<WhisperModelSpec[]>([]);
   let downloadProgress = $state<ModelDownloadProgress | null>(null);
   let appLogs = $state<LogEntry[]>([]);
@@ -90,6 +94,26 @@
   let panicWipeTick = $state(0);
   let githubStats = $state<GitHubRepoStats | null>(null);
   let liveTranscript = $state<TranscriptLine | null>(null);
+  let transcriptLines = $state<TranscriptLine[]>([]);
+
+  function upsertTranscriptLine(line: TranscriptLine) {
+    if (line.isFinal) {
+      const next = transcriptLines.filter(
+        (existing) => !(existing.id.startsWith('live-') && existing.speaker === line.speaker)
+      );
+      next.push(line);
+      transcriptLines = next.slice(-100);
+    } else {
+      const index = transcriptLines.findIndex((existing) => existing.id === line.id);
+      if (index >= 0) {
+        const next = transcriptLines.slice();
+        next[index] = line;
+        transcriptLines = next;
+      } else {
+        transcriptLines = [...transcriptLines, line].slice(-100);
+      }
+    }
+  }
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
   let collapsePopoversTick = $state(0);
@@ -324,6 +348,10 @@
       if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
         whisperModels = await hud.listWhisperModels();
       }
+      if (surface === 'settings') {
+        audioDevices = await hud.listAudioDevices().catch(() => ({ microphones: [], outputs: [] }));
+        displayMonitors = await hud.listDisplayMonitors().catch(() => []);
+      }
     } catch {
       // Ignore outside native Tauri context
     }
@@ -425,6 +453,7 @@
       }),
       hud.onTranscriptLine((line) => {
         liveTranscript = line;
+        upsertTranscriptLine(line);
       }),
       hud.onShortcutSnap(() => {
         if (surface === 'pill') {
@@ -438,6 +467,7 @@
       }),
       hud.onPanicWipe(() => {
         liveTranscript = null;
+        transcriptLines = [];
         listening = false;
         answerOpen = false;
         activeIndex = 0;
@@ -511,6 +541,8 @@
         if (surface === 'settings') {
           profile = await hud.getCandidateProfile();
           appLogs = await hud.getAppLogs();
+          audioDevices = await hud.listAudioDevices().catch(() => ({ microphones: [], outputs: [] }));
+          displayMonitors = await hud.listDisplayMonitors().catch(() => []);
         }
         if (surface === 'settings' || surface === 'onboarding') {
           void hud.getGitHubStats().then((stats) => {
@@ -634,6 +666,7 @@
     {entries}
     {activeIndex}
     {liveTranscript}
+    {transcriptLines}
     {listening}
     {voiceBlockedReason}
     {aiBlockedReason}
@@ -687,6 +720,8 @@
     {apiKeysConfigured}
     {externalStt}
     {remoteConsoleUrl}
+    {audioDevices}
+    {displayMonitors}
     {whisperModels}
     {downloadProgress}
     {profile}

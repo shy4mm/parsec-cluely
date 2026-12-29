@@ -50,6 +50,7 @@
   .line .who { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: #94a3b8; display: block; margin-bottom: 2px; }
   .line.you .who { color: #6ee7b7; }
   .line.interviewer .who { color: #fda4af; }
+  .line.client .who { color: #fcd34d; }
   .line.live { opacity: .72; border-style: dashed; }
   #answer {
     min-height: 240px; max-height: 52vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
@@ -181,10 +182,12 @@
     }
     for (const line of transcript) {
       const div = document.createElement('div');
-      div.className = 'line ' + (line.speaker === 'you' ? 'you' : 'interviewer') + (line.isFinal === false ? ' live' : '');
+      const speakerClass = line.speaker === 'you' ? 'you' : line.speaker === 'client' ? 'client' : 'interviewer';
+      const speakerLabel = line.speaker === 'you' ? 'You' : line.speaker === 'client' ? 'Client' : 'Other';
+      div.className = 'line ' + speakerClass + (line.isFinal === false ? ' live' : '');
       const who = document.createElement('span');
       who.className = 'who';
-      who.textContent = (line.speaker === 'you' ? 'You' : 'Other') + (line.isFinal === false ? ' · live' : '');
+      who.textContent = speakerLabel + (line.isFinal === false ? ' · live' : '');
       const text = document.createElement('span');
       text.textContent = line.text || '';
       div.appendChild(who);

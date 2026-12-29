@@ -876,6 +876,48 @@ impl WindowCoordinator {
         }
     }
 
+    /// Moves the overlay pill (and therefore the answer deck that anchors below it) onto the
+    /// selected monitor. Used by Parsec-only display mode: Parsec streams this monitor while Meet
+    /// shares the other one, so the visible overlay never lands in the interview capture.
+    pub fn move_pill_to_display(
+        &self,
+        app: &AppHandle,
+        index: u32,
+        gap_px: u32,
+    ) -> Result<(), String> {
+        let Some(pill) = app.get_webview_window("pill") else {
+            return Ok(());
+        };
+        let monitors = pill.available_monitors().map_err(|e| e.to_string())?;
+        let Some(monitor) = monitors.get(index as usize).or_else(|| monitors.first()) else {
+            return Ok(());
+        };
+        let scale = pill
+            .scale_factor()
+            .unwrap_or(monitor.scale_factor())
+            .max(0.5);
+        let size = monitor.size();
+        let pos = monitor.position();
+        let physical_w = (f64::from(PILL_WIDTH_LOGICAL) * scale).round() as i32;
+        let physical_h = (f64::from(PILL_HEIGHT_COLLAPSED) * scale).round() as i32;
+        let top_offset = (f64::from(TOP_MARGIN_LOGICAL) * scale).round() as i32;
+        let x = pos.x + (size.width as i32 - physical_w) / 2;
+        let y = pos.y + top_offset;
+        pill.set_position(tauri::PhysicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        pill.set_size(tauri::PhysicalSize::new(
+            physical_w.max(1) as u32,
+            physical_h.max(1) as u32,
+        ))
+        .map_err(|e| e.to_string())?;
+        if let Some(answer) = app.get_webview_window("answer")
+            && answer.is_visible().unwrap_or(false)
+        {
+            let _ = self.open_answer_deck(app, gap_px);
+        }
+        Ok(())
+    }
+
     fn position_pill_top_center(
         &self,
         pill: &WebviewWindow,

@@ -38,6 +38,7 @@
     entries: AnswerEntry[];
     activeIndex: number;
     liveTranscript: TranscriptLine | null;
+    transcriptLines?: TranscriptLine[];
     listening?: boolean;
     voiceBlockedReason?: string | null;
     aiBlockedReason?: string | null;
@@ -75,6 +76,7 @@
     entries,
     activeIndex,
     liveTranscript,
+    transcriptLines = [],
     listening = false,
     voiceBlockedReason = null,
     aiBlockedReason = null,
@@ -569,7 +571,7 @@
       <div class="px-3 py-1.5 border-b border-white/10 bg-cyan-950/30 text-[11px] flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <span class="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 shrink-0 {listening ? 'led-pulse' : ''}">
-            {liveTranscript ? (liveTranscript.speaker === 'you' ? 'You' : 'Speaker') : `Mic · ${settings.audioSourceMode.toUpperCase()}`}
+            {liveTranscript ? (liveTranscript.speaker === 'you' ? 'You' : liveTranscript.speaker === 'client' ? 'Client' : 'Speaker') : `Mic · ${settings.audioSourceMode.toUpperCase()}`}
           </span>
           <!-- A live caption keeps its newest words visible: the RTL box cuts the start, <bdi> keeps the text LTR. -->
           <span
@@ -594,6 +596,31 @@
           </button>
         {/if}
       </div>
+    {/if}
+
+    <!-- Full Transcript History (both host mic, meeting loopback, and client mic) -->
+    {#if transcriptLines.length > 0}
+      <details class="border-b border-white/10 bg-black/20 text-[11px] shrink-0">
+        <summary class="cursor-pointer select-none px-3 py-1 text-[10px] uppercase tracking-wider text-cyan-200/80">
+          Transcript · {transcriptLines.length} lines
+        </summary>
+        <div class="max-h-32 overflow-y-auto px-3 pb-2 space-y-1">
+          {#each transcriptLines.slice(-40) as line (line.id + (line.isFinal ? '-f' : '-l'))}
+            <div class="flex gap-2">
+              <span
+                class="shrink-0 font-mono uppercase text-[9px] px-1 py-0.5 rounded {line.speaker === 'you'
+                  ? 'bg-emerald-500/20 text-emerald-200'
+                  : line.speaker === 'client'
+                    ? 'bg-amber-500/20 text-amber-200'
+                    : 'bg-rose-500/20 text-rose-200'}"
+              >
+                {line.speaker === 'you' ? 'You' : line.speaker === 'client' ? 'Client' : 'Other'}
+              </span>
+              <span class="text-slate-300 break-words {line.isFinal ? '' : 'opacity-70'}">{line.text}</span>
+            </div>
+          {/each}
+        </div>
+      </details>
     {/if}
 
     <!-- Split Workspace: Main Session Thread (Left) + Extracted Code Snippets Sidebar (Right) -->

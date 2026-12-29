@@ -88,6 +88,58 @@ pub struct GitHubRepoStats {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DisplayMonitorInfo {
+    pub index: u32,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub scale_factor: f64,
+}
+
+#[tauri::command]
+fn list_audio_devices() -> platform::traits::AudioDeviceList {
+    #[cfg(target_os = "windows")]
+    {
+        platform::windows::audio::list_windows_audio_devices()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        platform::traits::AudioDeviceList::default()
+    }
+}
+
+#[tauri::command]
+fn list_display_monitors(app: AppHandle) -> Vec<DisplayMonitorInfo> {
+    let Some(pill) = app.get_webview_window("pill") else {
+        return Vec::new();
+    };
+    let Ok(monitors) = pill.available_monitors() else {
+        return Vec::new();
+    };
+    monitors
+        .iter()
+        .enumerate()
+        .map(|(index, monitor)| DisplayMonitorInfo {
+            index: index as u32,
+            label: format!(
+                "Monitor {} ({}x{})",
+                index + 1,
+                monitor.size().width,
+                monitor.size().height
+            ),
+            width: monitor.size().width,
+            height: monitor.size().height,
+            x: monitor.position().x,
+            y: monitor.position().y,
+            scale_factor: monitor.scale_factor(),
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppBootstrapPayload {
     pub os: &'static str,
     pub settings: AppSettings,
@@ -320,6 +372,16 @@ fn update_settings(
     let _ = app.emit("hud:settings-updated", &next);
     if prev.listener_settings_differ(&next) {
         restart_listener_with(&app, &state, &next);
+    }
+    if next.parsec_only_overlay
+        && (!prev.parsec_only_overlay || prev.overlay_display_index != next.overlay_display_index)
+        && let Err(err) = state.coordinator.move_pill_to_display(
+            &app,
+            next.overlay_display_index,
+            next.window_gap_px,
+        )
+    {
+        warn!(error = %err, "moving overlay to selected display failed");
     }
     if let Err(err) = remote_console::reconcile(&app, &next) {
         warn!(error = %err, "remote console start failed");
@@ -555,6 +617,15 @@ fn complete_onboarding(
     let _ = state
         .coordinator
         .apply_stealth_to_all(&app, &final_settings.stealth);
+    if final_settings.parsec_only_overlay
+        && let Err(err) = state.coordinator.move_pill_to_display(
+            &app,
+            final_settings.overlay_display_index,
+            final_settings.window_gap_px,
+        )
+    {
+        warn!(error = %err, "moving overlay to selected display failed");
+    }
     let _ = app.emit("hud:settings-updated", &final_settings);
     let _ = remote_console::reconcile(&app, &final_settings);
     Ok(())
@@ -988,12 +1059,31 @@ async fn capture_and_solve(
         );
     }
 
+    let capture_monitor_rect =
+        if rect.is_none() && !settings.parsec_input && settings.capture_display_index >= 0 {
+            app.get_webview_window("pill")
+                .and_then(|w| w.available_monitors().ok())
+                .and_then(|monitors| {
+                    monitors
+                        .get(settings.capture_display_index as usize)
+                        .map(|monitor| CaptureRect {
+                            x: monitor.position().x,
+                            y: monitor.position().y,
+                            width: monitor.size().width,
+                            height: monitor.size().height,
+                        })
+                })
+        } else {
+            None
+        };
+
     let pipeline = Arc::clone(&state.pipeline);
     let settings_for_cap = settings.clone();
     let capture_res = tokio::task::spawn_blocking(move || {
         pipeline.capture_screen_for_solve(
             scale,
             rect,
+            capture_monitor_rect,
             origin_override,
             &settings_for_cap,
             skip_if_unchanged,
@@ -1114,7 +1204,7 @@ pub(crate) async fn remote_submit_prompt(app: AppHandle, prompt: String) -> Resu
 /// Remote console: types text into the host's focused window with the existing Auto-Type engine.
 pub(crate) async fn remote_type_text(app: AppHandle, text: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    auto_type_text(app, state, text).await
+    auto_type_text(app.clone(), state, text).await
 }
 
 /// Remote console: starts or stops host audio listening.
@@ -1975,6 +2065,9 @@ pub fn run() {
             if let Err(err) = remote_console::reconcile(app.handle(), &loaded) {
                 warn!(error = %err, "remote console start failed");
             }
+            let startup_display = loaded
+                .parsec_only_overlay
+                .then_some((loaded.overlay_display_index, loaded.window_gap_px));
             app.manage(AppState {
                 settings: Mutex::new(loaded),
                 profile: Mutex::new(profile),
@@ -1990,6 +2083,16 @@ pub fn run() {
                 typer: PlatformKeyTyper::default(),
             });
             register_global_shortcuts(app.handle());
+            if let Some((display_index, gap_px)) = startup_display {
+                let state = app.state::<AppState>();
+                if let Err(err) =
+                    state
+                        .coordinator
+                        .move_pill_to_display(app.handle(), display_index, gap_px)
+                {
+                    warn!(error = %err, "startup overlay display move failed");
+                }
+            }
             let startup_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(220)).await;
@@ -2064,6 +2167,8 @@ pub fn run() {
             solve_dropped_file,
             read_dropped_text,
             list_whisper_models,
+            list_audio_devices,
+            list_display_monitors,
             download_whisper_model,
             pause_whisper_download,
             resume_whisper_download,

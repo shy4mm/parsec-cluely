@@ -5,6 +5,8 @@ import type {
   AnswerInitPayload,
   AppSettings,
   AppUpdateState,
+  AudioDeviceList,
+  DisplayMonitorInfo,
   CandidateProfile,
   CaptureRect,
   ChatSession,
@@ -54,6 +56,13 @@ export const defaultSettings: AppSettings = {
   remoteConsoleEnabled: false,
   remoteConsolePort: 47821,
   remoteConsoleToken: '',
+  audioClientMic: false,
+  audioHostMicDevice: '',
+  audioMeetingOutputDevice: '',
+  audioClientMicDevice: '',
+  parsecOnlyOverlay: false,
+  overlayDisplayIndex: 0,
+  captureDisplayIndex: -1,
   stealth: {
     excludeFromCapture: true,
     nonActivating: true,
@@ -96,6 +105,12 @@ export function createHudClient() {
     },
     async getGitHubStats(): Promise<GitHubRepoStats> {
       return invoke<GitHubRepoStats>('get_github_repo_stats');
+    },
+    async listAudioDevices(): Promise<AudioDeviceList> {
+      return invoke<AudioDeviceList>('list_audio_devices');
+    },
+    async listDisplayMonitors(): Promise<DisplayMonitorInfo[]> {
+      return invoke<DisplayMonitorInfo[]>('list_display_monitors');
     },
     async updateSettings(next: AppSettings): Promise<StealthStatus> {
       return invoke<StealthStatus>('update_settings', { next });

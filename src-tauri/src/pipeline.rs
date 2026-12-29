@@ -5,7 +5,8 @@ use crate::ai::router::{StreamDelta, run_with_failover};
 use crate::config::secrets;
 use crate::config::settings::{AppSettings, AudioSourceMode, SttEngineMode};
 use crate::platform::traits::{
-    AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
+    AudioCapture, AudioCaptureOptions, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame,
+    OcrEngine, ScreenGrabber,
 };
 use crate::skills::loader::resolve_system_prompt;
 use crate::skills::profile::CandidateProfile;
@@ -285,13 +286,26 @@ impl PipelineRuntime {
                 AudioSourceMode::Loopback => (false, true),
                 AudioSourceMode::Dual => (true, true),
             };
-            capture.start(mic_on, loopback_on)?;
+            let client_mic_on = settings.audio_client_mic;
+            let capture_options = AudioCaptureOptions {
+                enable_mic: mic_on,
+                enable_loopback: loopback_on,
+                enable_client_mic: client_mic_on,
+                mic_device: (!settings.audio_host_mic_device.trim().is_empty())
+                    .then(|| settings.audio_host_mic_device.clone()),
+                loopback_device: (!settings.audio_meeting_output_device.trim().is_empty())
+                    .then(|| settings.audio_meeting_output_device.clone()),
+                client_mic_device: (!settings.audio_client_mic_device.trim().is_empty())
+                    .then(|| settings.audio_client_mic_device.clone()),
+            };
+            capture.start_with_options(&capture_options)?;
 
             if let Some(api_key) = gemini_live_key {
                 let config = GeminiLiveConfig::from_settings(api_key, &settings);
                 let sources = [
                     (mic_on, AudioSourceKind::Microphone),
                     (loopback_on, AudioSourceKind::Loopback),
+                    (client_mic_on, AudioSourceKind::ClientMic),
                 ]
                 .into_iter()
                 .filter_map(|(on, source)| on.then_some(source))
@@ -334,7 +348,8 @@ impl PipelineRuntime {
                 return Ok(());
             }
 
-            let mut active_channels = usize::from(mic_on) + usize::from(loopback_on);
+            let mut active_channels =
+                usize::from(mic_on) + usize::from(loopback_on) + usize::from(client_mic_on);
             let whisper = Arc::clone(&self.whisper);
             let http = self.http_client.clone();
             let silero_path = self.models_dir.join("ggml-silero-v5.1.2.bin");
@@ -345,9 +360,10 @@ impl PipelineRuntime {
                         Err(_) => Box::new(AdaptiveRmsVad::default()),
                     }
                 };
-                // Keep independent VAD and TurnDetector state per channel so Dual mode never mixes sources.
+                // Keep independent VAD and TurnDetector state per channel so mixed sources never bleed together.
                 let mut mic = VoiceChannel::new(load_scorer(), settings.vad_silence_ms);
                 let mut loopback = VoiceChannel::new(load_scorer(), settings.vad_silence_ms);
+                let mut client_mic = VoiceChannel::new(load_scorer(), settings.vad_silence_ms);
                 let mut last_err_emit = std::time::Instant::now()
                     .checked_sub(std::time::Duration::from_secs(10))
                     .unwrap_or_else(std::time::Instant::now);
@@ -360,6 +376,7 @@ impl PipelineRuntime {
                             let channel = match chunk.source {
                                 AudioSourceKind::Microphone => &mut mic,
                                 AudioSourceKind::Loopback => &mut loopback,
+                                AudioSourceKind::ClientMic => &mut client_mic,
                             };
                             for action in channel.push(chunk.source, &chunk.samples) {
                                 match action {
@@ -429,6 +446,7 @@ impl PipelineRuntime {
                                 let label = match src {
                                     AudioSourceKind::Microphone => "Microphone audio disconnected/unavailable",
                                     AudioSourceKind::Loopback => "Speaker loopback audio unavailable",
+                                    AudioSourceKind::ClientMic => "Client microphone (Parsec) audio unavailable",
                                 };
                                 let _ = app.emit("hud:audio-error", format!("{label}: {err}"));
                                 if active_channels == 0 {
@@ -441,14 +459,19 @@ impl PipelineRuntime {
                             // Feed the audio still queued without blocking, and keep every turn
                             // that ends inside it.
                             let queued = std::iter::from_fn(|| rx.try_recv().ok());
-                            drained_turns = drain_queued_audio(queued, &mut mic, &mut loopback);
+                            drained_turns = drain_queued_audio(
+                                queued,
+                                &mut mic,
+                                &mut loopback,
+                                &mut client_mic,
+                            );
                             break;
                         }
                     }
                 }
 
-                // Flush trailing buffered speech immediately on both channels when stopping.
-                drained_turns.extend(flush_open_turns(&mut mic, &mut loopback));
+                // Flush trailing buffered speech immediately on every active channel when stopping.
+                drained_turns.extend(flush_open_turns(&mut mic, &mut loopback, &mut client_mic));
                 for (source, samples) in drained_turns {
                     let turn_seq = NEXT_TRANSCRIPT_TURN.fetch_add(1, Ordering::AcqRel) + 1;
                     match transcribe_turn(&whisper, &http, &settings, samples).await {
@@ -597,6 +620,7 @@ impl PipelineRuntime {
         &self,
         scale_factor: f64,
         rect: Option<CaptureRect>,
+        monitor_rect: Option<CaptureRect>,
         origin_override: Option<(i32, i32)>,
         settings: &AppSettings,
         skip_if_unchanged: bool,
@@ -607,6 +631,10 @@ impl PipelineRuntime {
                 PlatformScreenGrabber::with_scale_and_origin(scale_factor, origin_override);
             let frame = if rect.is_none() && settings.parsec_input {
                 grabber.capture_parsec_window()?
+            } else if let Some(monitor_rect) = monitor_rect {
+                let monitor_grabber =
+                    PlatformScreenGrabber::with_scale_and_origin(1.0, Some((0, 0)));
+                monitor_grabber.capture_screen(Some(monitor_rect))?
             } else {
                 grabber.capture_screen(rect)?
             };
@@ -639,6 +667,7 @@ impl PipelineRuntime {
             let _ = (
                 scale_factor,
                 rect,
+                monitor_rect,
                 origin_override,
                 settings,
                 skip_if_unchanged,
@@ -907,12 +936,14 @@ fn drain_queued_audio(
     queued: impl IntoIterator<Item = AudioChunk>,
     mic: &mut VoiceChannel,
     loopback: &mut VoiceChannel,
+    client_mic: &mut VoiceChannel,
 ) -> Vec<(AudioSourceKind, Vec<f32>)> {
     let mut turns = Vec::new();
     for chunk in queued {
         let channel = match chunk.source {
             AudioSourceKind::Microphone => &mut *mic,
             AudioSourceKind::Loopback => &mut *loopback,
+            AudioSourceKind::ClientMic => &mut *client_mic,
         };
         for action in channel.push(chunk.source, &chunk.samples) {
             if let TurnAction::FinalizeTurn { source, samples } = action {
@@ -923,13 +954,14 @@ fn drain_queued_audio(
     turns
 }
 
-/// Ends the utterances that are still open on both channels.
+/// Ends the utterances that are still open on every channel.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn flush_open_turns(
     mic: &mut VoiceChannel,
     loopback: &mut VoiceChannel,
+    client_mic: &mut VoiceChannel,
 ) -> Vec<(AudioSourceKind, Vec<f32>)> {
-    [mic, loopback]
+    [mic, loopback, client_mic]
         .into_iter()
         .filter_map(|channel| match channel.detector.drain() {
             TurnAction::FinalizeTurn { source, samples } => Some((source, samples)),
@@ -942,6 +974,7 @@ fn speaker_label(source: AudioSourceKind) -> &'static str {
     match source {
         AudioSourceKind::Microphone => "you",
         AudioSourceKind::Loopback => "interviewer",
+        AudioSourceKind::ClientMic => "client",
     }
 }
 
@@ -981,15 +1014,15 @@ mod tests {
 
     #[test]
     fn stop_drain_keeps_a_turn_that_ends_inside_the_queued_audio() {
-        let (mut mic, mut loopback) = (channel(), channel());
+        let (mut mic, mut loopback, mut client) = (channel(), channel(), channel());
         // The worker fell behind: one second of speech and the full pause wait time are still
         // queued when the user stops listening.
         let queued = [
             chunk(AudioSourceKind::Microphone, 1000, 0.3),
             chunk(AudioSourceKind::Microphone, 2000, 0.0),
         ];
-        let mut turns = drain_queued_audio(queued, &mut mic, &mut loopback);
-        turns.extend(flush_open_turns(&mut mic, &mut loopback));
+        let mut turns = drain_queued_audio(queued, &mut mic, &mut loopback, &mut client);
+        turns.extend(flush_open_turns(&mut mic, &mut loopback, &mut client));
         assert_eq!(turns.len(), 1, "the finished turn must not be dropped");
         assert_eq!(turns[0].0, AudioSourceKind::Microphone);
         assert!(turns[0].1.len() >= 16_000);
@@ -997,13 +1030,13 @@ mod tests {
 
     #[test]
     fn stop_drain_flushes_open_turns_on_both_sources() {
-        let (mut mic, mut loopback) = (channel(), channel());
+        let (mut mic, mut loopback, mut client) = (channel(), channel(), channel());
         let queued = [
             chunk(AudioSourceKind::Loopback, 800, 0.3),
             chunk(AudioSourceKind::Microphone, 600, 0.3),
         ];
-        assert!(drain_queued_audio(queued, &mut mic, &mut loopback).is_empty());
-        let open = flush_open_turns(&mut mic, &mut loopback);
+        assert!(drain_queued_audio(queued, &mut mic, &mut loopback, &mut client).is_empty());
+        let open = flush_open_turns(&mut mic, &mut loopback, &mut client);
         let sources: Vec<AudioSourceKind> = open.iter().map(|(s, _)| *s).collect();
         assert_eq!(
             sources,

@@ -144,6 +144,10 @@ Screen-capture exclusion (`Hide from Screen Share & Recording`) is global on Win
 
 **Audio/transcription best setup on the host:** keep **Sound Input Source = Both** so the host mic (`You`) and host system loopback (`Other`, which carries Meet/Parsec audio) are transcribed locally by OpenCluely. If loopback is silent when a Parsec owner is connected, Parsec muted the host speakers — add `server_admin_mute=0` to the host's Parsec config and restart Parsec (also check the host's default playback device and volume). For real-time word-by-word captions use **Offline Whisper** or **Gemini Live**; **Hex/Handy CLI** engines transcribe only completed turns. Client→host voice works through Parsec microphone passthrough (host sees **Parsec Virtual Microphone**; select it as the host's default recording device if Cluely should hear the client).
 
+**Three-channel voice capture (Windows):** **Settings -> Audio & Whisper -> Voice Capture Devices** lets you pick exact WASAPI devices: Host Microphone (`You`), Meeting Audio Output loopback (`Other`), and an optional **Capture Client Mic (Parsec Virtual Microphone)** third channel (`Client`). Each channel has its own VAD/turn detector and is transcribed live; the Answer Box shows a **Transcript · N lines** history panel with all speakers, and the Remote Console shows the same labeled lines.
+
+**Parsec-only display mode (two monitors):** **Settings -> Stealth & Keys -> Parsec-only Display Mode** moves the overlay pill/answer deck onto a selected monitor and lets Snap/Auto-Watch capture a selected interview monitor. Put the overlay on a second display that Parsec host streams, share only the other display in Google Meet (and keep the mode's automatic capture-exclusion off), so Meet never captures the overlay while the Parsec client sees it live. On single-display setups use the Remote Console instead.
+
 ---
 
 ## Keyboard Shortcuts

@@ -1,5 +1,7 @@
 pub use crate::platform::audio_common::{TARGET_SAMPLE_RATE, normalize_pcm_to_16khz_mono};
-use crate::platform::traits::{AudioCapture, AudioChunk, AudioSourceKind};
+use crate::platform::traits::{
+    AudioCapture, AudioCaptureOptions, AudioChunk, AudioDeviceList, AudioSourceKind,
+};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,13 +46,14 @@ impl WindowsAudioCapture {
 
     fn spawn_stream(
         source: AudioSourceKind,
+        device_name: Option<String>,
         stop: Arc<AtomicBool>,
         tx: UnboundedSender<AudioChunk>,
         err_tx: Option<UnboundedSender<(AudioSourceKind, String)>>,
     ) -> JoinHandle<()> {
         thread::spawn(move || {
             let _ = initialize_mta();
-            if let Err(err) = run_wasapi_loop(source, &stop, &tx) {
+            if let Err(err) = run_wasapi_loop(source, device_name.as_deref(), &stop, &tx) {
                 warn!(?source, error = %err, "WASAPI audio stream stopped");
                 if let Some(ref etx) = err_tx {
                     let _ = etx.send((source, err));
@@ -61,24 +64,86 @@ impl WindowsAudioCapture {
     }
 }
 
+fn find_device_by_name(
+    enumerator: &DeviceEnumerator,
+    direction: Direction,
+    wanted: &str,
+) -> Result<wasapi::Device, String> {
+    let wanted = wanted.trim();
+    let collection = enumerator
+        .get_device_collection(direction)
+        .map_err(|e| format!("could not enumerate audio devices: {e}"))?;
+    let wanted_lower = wanted.to_ascii_lowercase();
+    let mut partial: Option<wasapi::Device> = None;
+    for device in &collection {
+        let Ok(device) = device else { continue };
+        let Ok(name) = device.get_friendlyname() else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case(wanted) {
+            return Ok(device);
+        }
+        if partial.is_none() && name.to_ascii_lowercase().contains(&wanted_lower) {
+            partial = Some(device);
+        }
+    }
+    partial.ok_or_else(|| {
+        format!("audio device `{wanted}` was not found; pick another device in Settings -> Audio & Whisper")
+    })
+}
+
+/// Enumerates active Windows capture and render endpoints (friendly names).
+pub fn list_windows_audio_devices() -> AudioDeviceList {
+    thread::spawn(|| {
+        let _ = initialize_mta();
+        let mut list = AudioDeviceList::default();
+        if let Ok(enumerator) = DeviceEnumerator::new() {
+            for (direction, target) in [
+                (Direction::Capture, &mut list.microphones),
+                (Direction::Render, &mut list.outputs),
+            ] {
+                if let Ok(collection) = enumerator.get_device_collection(direction) {
+                    for device in &collection {
+                        if let Ok(device) = device
+                            && let Ok(name) = device.get_friendlyname()
+                            && !name.trim().is_empty()
+                            && !target.iter().any(|existing| existing == &name)
+                        {
+                            target.push(name);
+                        }
+                    }
+                }
+            }
+        }
+        deinitialize();
+        list
+    })
+    .join()
+    .unwrap_or_default()
+}
+
 fn wave_format_is_float(fmt: &WaveFormat) -> bool {
     matches!(fmt.get_subformat(), Ok(SampleType::Float))
 }
 
 fn run_wasapi_loop(
     source: AudioSourceKind,
+    device_name: Option<&str>,
     stop: &AtomicBool,
     tx: &UnboundedSender<AudioChunk>,
 ) -> Result<(), String> {
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let device_dir = match source {
-        AudioSourceKind::Microphone => Direction::Capture,
+        AudioSourceKind::Microphone | AudioSourceKind::ClientMic => Direction::Capture,
         AudioSourceKind::Loopback => Direction::Render,
     };
 
-    let device = enumerator
-        .get_default_device(device_dir)
-        .map_err(|e| format!("no default {device_dir} audio endpoint: {e}"))?;
+    let device = match device_name.filter(|name| !name.trim().is_empty()) {
+        Some(wanted) => find_device_by_name(&enumerator, device_dir, wanted)?,
+        None => enumerator
+            .get_default_device(device_dir)
+            .map_err(|e| format!("no default {device_dir} audio endpoint: {e}"))?,
+    };
     let mut audio_client = device.get_iaudioclient().map_err(|e| e.to_string())?;
     let (def_period, _min_period) = audio_client
         .get_device_period()
@@ -198,24 +263,43 @@ fn read_waiting_packets(
 
 impl AudioCapture for WindowsAudioCapture {
     fn start(&self, enable_mic: bool, enable_loopback: bool) -> Result<(), String> {
+        self.start_with_options(&AudioCaptureOptions {
+            enable_mic,
+            enable_loopback,
+            ..AudioCaptureOptions::default()
+        })
+    }
+
+    fn start_with_options(&self, options: &AudioCaptureOptions) -> Result<(), String> {
         self.stop()?;
-        if !enable_mic && !enable_loopback {
+        if !options.enable_mic && !options.enable_loopback && !options.enable_client_mic {
             return Ok(());
         }
 
         let stop = Arc::new(AtomicBool::new(false));
         let mut handles = Vec::new();
-        if enable_mic {
+        if options.enable_mic {
             handles.push(Self::spawn_stream(
                 AudioSourceKind::Microphone,
+                options.mic_device.clone(),
                 Arc::clone(&stop),
                 self.tx.clone(),
                 self.err_tx.clone(),
             ));
         }
-        if enable_loopback {
+        if options.enable_loopback {
             handles.push(Self::spawn_stream(
                 AudioSourceKind::Loopback,
+                options.loopback_device.clone(),
+                Arc::clone(&stop),
+                self.tx.clone(),
+                self.err_tx.clone(),
+            ));
+        }
+        if options.enable_client_mic {
+            handles.push(Self::spawn_stream(
+                AudioSourceKind::ClientMic,
+                options.client_mic_device.clone(),
                 Arc::clone(&stop),
                 self.tx.clone(),
                 self.err_tx.clone(),
@@ -228,6 +312,10 @@ impl AudioCapture for WindowsAudioCapture {
             .map_err(|_| "audio workers lock poisoned".to_string())?;
         *guard = Some(RunningWorkers { stop, handles });
         Ok(())
+    }
+
+    fn list_devices(&self) -> AudioDeviceList {
+        list_windows_audio_devices()
     }
 
     fn stop(&self) -> Result<(), String> {

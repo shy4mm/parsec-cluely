@@ -94,21 +94,15 @@ pub fn find_on_path(binary: &str) -> Option<PathBuf> {
     None
 }
 
+#[cfg(unix)]
 fn is_executable_file(path: &Path) -> bool {
     if !path.is_file() {
         return false;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path)
-            .map(|meta| meta.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .map(|meta| meta.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 /// Well-known install spots used when the CLI directory isn't on PATH (e.g. a Handy AppImage

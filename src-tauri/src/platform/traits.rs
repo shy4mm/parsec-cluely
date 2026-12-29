@@ -104,6 +104,8 @@ pub trait OcrEngine: Send + Sync {
 pub enum AudioSourceKind {
     Microphone,
     Loopback,
+    /// Optional third input for the Parsec client's microphone (`Client`).
+    ClientMic,
 }
 
 #[derive(Debug, Clone)]
@@ -113,9 +115,34 @@ pub struct AudioChunk {
     pub samples: Vec<f32>,
 }
 
-/// Dual-channel audio capture contract (`You` microphone + `Interviewer` system loopback).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceList {
+    pub microphones: Vec<String>,
+    pub outputs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AudioCaptureOptions {
+    pub enable_mic: bool,
+    pub enable_loopback: bool,
+    pub enable_client_mic: bool,
+    pub mic_device: Option<String>,
+    pub loopback_device: Option<String>,
+    pub client_mic_device: Option<String>,
+}
+
+/// Audio capture contract (`You` host mic + `Interviewer` system loopback + optional `Client` mic).
 pub trait AudioCapture: Send + Sync {
     fn start(&self, enable_mic: bool, enable_loopback: bool) -> Result<(), String>;
+    /// Starts with explicit device names + optional third channel. Platforms that only support the
+    /// default dual capture keep the existing `start` behavior.
+    fn start_with_options(&self, options: &AudioCaptureOptions) -> Result<(), String> {
+        self.start(options.enable_mic, options.enable_loopback)
+    }
+    fn list_devices(&self) -> AudioDeviceList {
+        AudioDeviceList::default()
+    }
     fn stop(&self) -> Result<(), String>;
 }
 

@@ -81,6 +81,10 @@ fn default_remote_console_port() -> u16 {
     47821
 }
 
+fn default_capture_display_index() -> i32 {
+    -1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -113,6 +117,25 @@ pub struct AppSettings {
     /// Shared secret required by the remote console API (auto-generated when first enabled).
     #[serde(default)]
     pub remote_console_token: String,
+    /// Capture a third input channel (e.g. Parsec Virtual Microphone) alongside host mic + loopback.
+    #[serde(default)]
+    pub audio_client_mic: bool,
+    /// Optional WASAPI friendly device names; empty means the Windows default device.
+    #[serde(default)]
+    pub audio_host_mic_device: String,
+    #[serde(default)]
+    pub audio_meeting_output_device: String,
+    #[serde(default)]
+    pub audio_client_mic_device: String,
+    /// Parsec-only display mode: place the overlay on a second display that Parsec streams while
+    /// Google Meet shares the primary display (overlay stays out of Meet's capture).
+    #[serde(default)]
+    pub parsec_only_overlay: bool,
+    #[serde(default)]
+    pub overlay_display_index: u32,
+    /// Monitor index used by Snap/Auto-Watch; -1 follows the cursor monitor.
+    #[serde(default = "default_capture_display_index")]
+    pub capture_display_index: i32,
     pub stealth: StealthConfig,
     pub window_gap_px: u32,
     pub routes: Vec<ProviderRoute>,
@@ -133,6 +156,10 @@ impl AppSettings {
             || self.gemini_live_model != other.gemini_live_model
             || self.whisper_language != other.whisper_language
             || self.audio_source_mode != other.audio_source_mode
+            || self.audio_client_mic != other.audio_client_mic
+            || self.audio_host_mic_device != other.audio_host_mic_device
+            || self.audio_meeting_output_device != other.audio_meeting_output_device
+            || self.audio_client_mic_device != other.audio_client_mic_device
             || self.vad_silence_ms != other.vad_silence_ms
             || self.live_captions != other.live_captions
     }
@@ -157,6 +184,13 @@ impl Default for AppSettings {
             remote_console_enabled: false,
             remote_console_port: default_remote_console_port(),
             remote_console_token: String::new(),
+            audio_client_mic: false,
+            audio_host_mic_device: String::new(),
+            audio_meeting_output_device: String::new(),
+            audio_client_mic_device: String::new(),
+            parsec_only_overlay: false,
+            overlay_display_index: 0,
+            capture_display_index: default_capture_display_index(),
             stealth: StealthConfig::default(),
             window_gap_px: 10,
             routes: vec![

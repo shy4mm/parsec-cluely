@@ -184,6 +184,7 @@ fn source_error_label(source: AudioSourceKind) -> &'static str {
     match source {
         AudioSourceKind::Microphone => "Microphone audio disconnected/unavailable",
         AudioSourceKind::Loopback => "Speaker loopback audio unavailable",
+        AudioSourceKind::ClientMic => "Client microphone (Parsec) audio unavailable",
     }
 }
 

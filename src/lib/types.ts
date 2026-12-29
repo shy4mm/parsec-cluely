@@ -26,6 +26,21 @@ export interface ExternalSttAvailability {
   handy: string | null;
 }
 
+export interface AudioDeviceList {
+  microphones: string[];
+  outputs: string[];
+}
+
+export interface DisplayMonitorInfo {
+  index: number;
+  label: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  scaleFactor: number;
+}
+
 export type WhisperModelId = 'base.en.q5_1' | 'small.q5_0' | 'large-v3-turbo-q5_0';
 
 export interface StealthConfig {
@@ -123,7 +138,7 @@ export interface GitHubRepoStats {
 
 export interface TranscriptLine {
   id: string;
-  speaker: 'you' | 'interviewer';
+  speaker: 'you' | 'interviewer' | 'client';
   text: string;
   timestamp: number;
   isFinal: boolean;
@@ -235,6 +250,13 @@ export interface AppSettings {
   remoteConsoleEnabled: boolean;
   remoteConsolePort: number;
   remoteConsoleToken: string;
+  audioClientMic: boolean;
+  audioHostMicDevice: string;
+  audioMeetingOutputDevice: string;
+  audioClientMicDevice: string;
+  parsecOnlyOverlay: boolean;
+  overlayDisplayIndex: number;
+  captureDisplayIndex: number;
   stealth: StealthConfig;
   windowGapPx: number;
   routes: ProviderRoute[];

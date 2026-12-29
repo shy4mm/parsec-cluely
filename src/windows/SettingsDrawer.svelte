@@ -34,7 +34,9 @@
   import type {
     AppSettings,
     AppUpdateState,
+    AudioDeviceList,
     CandidateProfile,
+    DisplayMonitorInfo,
     ExternalSttAvailability,
     GitHubRepoStats,
     LlmProviderId,
@@ -55,6 +57,8 @@
     apiKeysConfigured: Record<string, boolean>;
     externalStt?: ExternalSttAvailability;
     remoteConsoleUrl?: string;
+    audioDevices?: AudioDeviceList;
+    displayMonitors?: DisplayMonitorInfo[];
     whisperModels: WhisperModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
     profile: CandidateProfile;
@@ -99,6 +103,8 @@
     apiKeysConfigured,
     externalStt = { hex: null, handy: null },
     remoteConsoleUrl = '',
+    audioDevices = { microphones: [], outputs: [] },
+    displayMonitors = [],
     whisperModels,
     downloadProgress,
     profile,
@@ -725,6 +731,85 @@
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
                 Pick "Both" for live calls/interviews, "Computer Speaker Only" to capture video/meeting audio, or "Microphone Only" for voice chat.
               </p>
+            {/if}
+          </div>
+
+          <div class="space-y-2 rounded-xl border border-white/10 bg-black/20 p-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="flex items-center gap-1.5 font-medium">
+                  <span>Voice Capture Devices (Windows)</span>
+                  <button type="button" onclick={() => toggleInfo('audioDevices')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                    <Info class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div class="text-[11px] text-slate-400">Pick exact host mic, meeting playback loopback, and optional Parsec client mic</div>
+              </div>
+            </div>
+            {#if openInfoKey === 'audioDevices'}
+              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                Host Microphone is your voice ("You"); Meeting Audio Output is the speaker loopback that carries Google Meet / call audio ("Other"); Client Microphone is the optional third channel for the Parsec helper's voice via Parsec Virtual Microphone ("Client"). Leave a picker on System Default to follow Windows. Changes restart an active listener.
+              </p>
+            {/if}
+            <div class="space-y-1.5">
+              <div class="text-[10px] text-slate-400">Host Microphone (You)</div>
+              <DropdownMenu
+                compact={false}
+                align="right"
+                value={draft.audioHostMicDevice}
+                options={[{ id: '', label: 'System Default' }, ...audioDevices.microphones.map((m) => ({ id: m, label: m }))]}
+                onSelect={(id) => {
+                  const next = clonePlain(draft);
+                  next.audioHostMicDevice = id;
+                  commit(next);
+                }}
+              />
+            </div>
+            <div class="space-y-1.5">
+              <div class="text-[10px] text-slate-400">Meeting Audio Output loopback (Other)</div>
+              <DropdownMenu
+                compact={false}
+                align="right"
+                value={draft.audioMeetingOutputDevice}
+                options={[{ id: '', label: 'System Default' }, ...audioDevices.outputs.map((m) => ({ id: m, label: m }))]}
+                onSelect={(id) => {
+                  const next = clonePlain(draft);
+                  next.audioMeetingOutputDevice = id;
+                  commit(next);
+                }}
+              />
+            </div>
+            <div class="flex items-center justify-between gap-4 pt-1">
+              <div>
+                <div class="font-medium">Capture Client Mic (Parsec Virtual Microphone)</div>
+                <div class="text-[11px] text-slate-400">Third channel labelled "Client" for the helper's voice</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.audioClientMic}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.audioClientMic = e.currentTarget.checked;
+                  commit(next);
+                }}
+                class="accent-emerald-400 cursor-pointer"
+              />
+            </div>
+            {#if draft.audioClientMic}
+              <div class="space-y-1.5">
+                <div class="text-[10px] text-slate-400">Client Microphone device</div>
+                <DropdownMenu
+                  compact={false}
+                  align="right"
+                  value={draft.audioClientMicDevice}
+                  options={[{ id: '', label: 'System Default' }, ...audioDevices.microphones.map((m) => ({ id: m, label: m }))]}
+                  onSelect={(id) => {
+                    const next = clonePlain(draft);
+                    next.audioClientMicDevice = id;
+                    commit(next);
+                  }}
+                />
+              </div>
             {/if}
           </div>
 
@@ -1477,6 +1562,75 @@
                   Lower makes the overlay more see-through so text behind it stays readable; higher makes answers easier to read.
                 </p>
               {/if}
+            {/if}
+          </div>
+
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-1.5 font-medium">
+                  <span>Parsec-only Display Mode (Second Monitor)</span>
+                  <button type="button" onclick={() => toggleInfo('parsecDisplay')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                    <Info class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div class="text-[11px] text-slate-400">Move the visible overlay to a Parsec-streamed display while Meet shares the main display</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.parsecOnlyOverlay}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.parsecOnlyOverlay = e.currentTarget.checked;
+                  if (next.parsecOnlyOverlay) next.stealth.excludeFromCapture = false;
+                  commit(next);
+                }}
+                class="accent-emerald-400 cursor-pointer"
+              />
+            </div>
+            {#if openInfoKey === 'parsecDisplay'}
+              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                Windows cannot hide a window from Meet while showing it to Parsec on the same display. Instead, put the overlay on a second display (for example Parsec's virtual display) and share only the other display in Google Meet. Enabling this mode turns off Hide from Screen Share & Recording so Parsec's capture can see the overlay on that second display. Use Snap/Auto-Watch display below to keep reading the interview screen. For single-display setups use Remote Console instead.
+              </p>
+            {/if}
+            {#if draft.parsecOnlyOverlay}
+              <div class="space-y-1.5">
+                <div class="text-[10px] text-slate-400">Overlay display (streamed only to Parsec)</div>
+                <DropdownMenu
+                  compact={false}
+                  align="right"
+                  value={String(draft.overlayDisplayIndex)}
+                  options={(displayMonitors.length ? displayMonitors : [{ index: 0, label: 'Monitor 1' }]).map((m) => ({
+                    id: String(m.index),
+                    label: m.label,
+                  }))}
+                  onSelect={(id) => {
+                    const next = clonePlain(draft);
+                    next.overlayDisplayIndex = Number(id) || 0;
+                    commit(next);
+                  }}
+                />
+              </div>
+              <div class="space-y-1.5">
+                <div class="text-[10px] text-slate-400">Interview capture display (Meet / Google screen)</div>
+                <DropdownMenu
+                  compact={false}
+                  align="right"
+                  value={String(draft.captureDisplayIndex)}
+                  options={[
+                    { id: '-1', label: 'Monitor under cursor (default)' },
+                    ...displayMonitors.map((m) => ({ id: String(m.index), label: m.label })),
+                  ]}
+                  onSelect={(id) => {
+                    const next = clonePlain(draft);
+                    next.captureDisplayIndex = Number(id);
+                    commit(next);
+                  }}
+                />
+              </div>
+              <p class="text-[10px] text-amber-200/90 bg-amber-500/10 rounded-lg px-2.5 py-1.5">
+                In Google Meet share only the interview display (or its tab/window). In Parsec host settings stream the overlay display and keep multi-display enabled on the client. If Meet shares the overlay display, the overlay will be captured there too.
+              </p>
             {/if}
           </div>
 
