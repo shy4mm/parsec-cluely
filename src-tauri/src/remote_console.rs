@@ -87,6 +87,32 @@ fn publish_answer() {
     broadcast(&answer);
 }
 
+/// Keeps one line per utterance: a partial caption replaces the one before it, and a final
+/// line removes that speaker's partials. Mic and loopback partials share ids, so match both.
+fn upsert_transcript(lines: &mut Vec<Value>, line: Value) {
+    let is_live = |l: &Value| l["id"].as_str().is_some_and(|id| id.starts_with("live-"));
+    if line["isFinal"].as_bool().unwrap_or(false) {
+        lines.retain(|l| !(is_live(l) && l["speaker"] == line["speaker"]));
+    } else if let Some(existing) = lines
+        .iter_mut()
+        .find(|l| l["id"] == line["id"] && l["speaker"] == line["speaker"])
+    {
+        *existing = line;
+        return;
+    }
+    lines.push(line);
+}
+
+/// The newest finished sentence heard from the meeting side (not the host or the helper).
+fn last_meeting_question(lines: &[Value]) -> Option<String> {
+    lines
+        .iter()
+        .rev()
+        .filter(|l| l["speaker"] == "interviewer" && l["isFinal"] == true)
+        .find_map(|l| l["text"].as_str().map(str::trim).filter(|t| !t.is_empty()))
+        .map(str::to_string)
+}
+
 /// Registers event listeners that mirror OpenCluely's live HUD events into the remote bridge.
 pub fn init(app: &AppHandle) {
     let _ = EVENT_TX.get_or_init(|| broadcast::channel(512).0);
@@ -99,7 +125,7 @@ pub fn init(app: &AppHandle) {
         };
         {
             let mut state = bridge().lock().unwrap_or_else(|e| e.into_inner());
-            state.transcript.push(value.clone());
+            upsert_transcript(&mut state.transcript, value.clone());
             if state.transcript.len() > MAX_TRANSCRIPT_LINES {
                 let excess = state.transcript.len() - MAX_TRANSCRIPT_LINES;
                 state.transcript.drain(0..excess);
@@ -585,6 +611,31 @@ async fn handle_connection(
             )
             .await;
         }
+        "/api/answer-last" => {
+            let question = {
+                let state = bridge().lock().unwrap_or_else(|e| e.into_inner());
+                last_meeting_question(&state.transcript)
+            };
+            let Some(question) = question else {
+                let _ = write_response(
+                    &mut stream,
+                    "400 Bad Request",
+                    "application/json",
+                    r#"{"error":"nothing has been heard from the meeting yet"}"#,
+                )
+                .await;
+                return;
+            };
+            let payload = json!({ "ok": true, "question": question }).to_string();
+            let app_handle = app.clone();
+            tokio::spawn(async move {
+                if let Err(err) = crate::remote_submit_prompt(app_handle.clone(), question).await {
+                    use tauri::Emitter;
+                    let _ = app_handle.emit("hud:feature-error", &err);
+                }
+            });
+            let _ = write_response(&mut stream, "202 Accepted", "application/json", &payload).await;
+        }
         "/api/type" => {
             let use_latest = body
                 .get("useLatest")
@@ -662,6 +713,35 @@ async fn handle_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_captions_collapse_per_speaker() {
+        let line = |id: &str, who: &str, text: &str, done: bool| json!({ "id": id, "speaker": who, "text": text, "isFinal": done });
+        let mut lines = Vec::new();
+        upsert_transcript(&mut lines, line("live-0", "interviewer", "Can", false));
+        upsert_transcript(&mut lines, line("live-0", "you", "Yes", false));
+        upsert_transcript(&mut lines, line("live-0", "interviewer", "Can you", false));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["text"], "Can you");
+        upsert_transcript(&mut lines, line("turn-1", "interviewer", "Can you?", true));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["speaker"], "you");
+        assert_eq!(lines[1]["text"], "Can you?");
+    }
+
+    #[test]
+    fn last_question_is_the_newest_finished_meeting_line() {
+        let line = |who: &str, text: &str, done: bool| json!({ "speaker": who, "text": text, "isFinal": done });
+        assert_eq!(last_meeting_question(&[line("you", "hello", true)]), None);
+        let lines = [
+            line("interviewer", "First?", true),
+            line("interviewer", "Second?", true),
+            line("you", "Let me think.", true),
+            line("client", "Say this.", true),
+            line("interviewer", "Third", false),
+        ];
+        assert_eq!(last_meeting_question(&lines).as_deref(), Some("Second?"));
+    }
 
     #[test]
     fn tokens_are_hex_and_vary() {

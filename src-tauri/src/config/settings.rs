@@ -85,6 +85,14 @@ fn default_capture_display_index() -> i32 {
     -1
 }
 
+fn default_auto_answer_silence_ms() -> u32 {
+    3000
+}
+
+fn default_auto_answer_speakers() -> String {
+    "interviewer".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -98,6 +106,15 @@ pub struct AppSettings {
     pub gemini_live_model: String,
     pub whisper_language: String,
     pub vad_silence_ms: u32,
+    /// Automatically submit finished spoken turns to the AI after silence completes.
+    #[serde(default = "default_true")]
+    pub auto_answer_enabled: bool,
+    /// Total silence (in ms, including `vad_silence_ms`) after speech ends before auto-answering.
+    #[serde(default = "default_auto_answer_silence_ms")]
+    pub auto_answer_silence_ms: u32,
+    /// Which speakers trigger auto-answer: "interviewer", "you", "both", or "all".
+    #[serde(default = "default_auto_answer_speakers")]
+    pub auto_answer_speakers: String,
     /// Transcribe speech while it is spoken, for live captions. Off: each utterance is
     /// transcribed once, when it ends, which costs the speech engine (and GPU) far less.
     #[serde(default = "default_true")]
@@ -176,6 +193,9 @@ impl Default for AppSettings {
             gemini_live_model: default_gemini_live_model(),
             whisper_language: "en".to_string(),
             vad_silence_ms: 1800,
+            auto_answer_enabled: true,
+            auto_answer_silence_ms: default_auto_answer_silence_ms(),
+            auto_answer_speakers: default_auto_answer_speakers(),
             live_captions: true,
             ocr_prefer_text_fast_path: true,
             live_watch_enabled: false,

@@ -7,6 +7,9 @@ use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
+/// Off in this fork: the release server belongs to upstream, and accepting one of its updates
+/// would replace this build and drop the Parsec features.
+const UPDATES_ENABLED: bool = false;
 const UPDATE_STATE_EVENT: &str = "hud:update-state";
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(120);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -112,6 +115,10 @@ impl UpdaterRuntime {
     /// Checks for a newer signed release. When `silent` is true (background startup check),
     /// transient offline or unpublished-manifest errors leave status `idle` instead of alarming the UI.
     pub async fn check_for_update(&self, app: &AppHandle, silent: bool) -> AppUpdateState {
+        if !UPDATES_ENABLED {
+            // Nothing is requested, so there is never a pending update to install.
+            return self.update_and_emit(app, |s| s.status = "disabled");
+        }
         if let Some(busy) = self.try_begin_transition(app, |s| {
             s.status = "checking";
             s.error = None;

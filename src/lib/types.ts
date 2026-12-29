@@ -211,6 +211,7 @@ export interface TyperStatusPayload {
 }
 
 export type AppUpdateStatus =
+  | 'disabled'
   | 'idle'
   | 'checking'
   | 'available'
@@ -232,6 +233,8 @@ export interface AppUpdateState {
   canCancel: boolean;
 }
 
+export type AutoAnswerSpeakers = 'interviewer' | 'you' | 'both' | 'all';
+
 export interface AppSettings {
   codingLanguage: string;
   activeSkill: string;
@@ -242,6 +245,9 @@ export interface AppSettings {
   geminiLiveModel: string;
   whisperLanguage: string;
   vadSilenceMs: number;
+  autoAnswerEnabled: boolean;
+  autoAnswerSilenceMs: number;
+  autoAnswerSpeakers: AutoAnswerSpeakers;
   liveCaptions: boolean;
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;

@@ -10,7 +10,7 @@
 
 **Your invisible, zero-BS, local-first AI desktop copilot.**
 
-Rebuilt from the ground up in **Tauri v2, Rust, and Svelte 5**. It stays tiny (~6 MB), vanishes on Zoom, Google Meet, Microsoft Teams, Discord, and OBS, hears your mic + call audio offline, reads your screen in milliseconds, splits clean code into its own sidebar, types solutions smoothly into editors, and auto-updates cleanly inside the app.
+Rebuilt from the ground up in **Tauri v2, Rust, and Svelte 5**. It stays tiny (~6 MB), vanishes on Zoom, Google Meet, Microsoft Teams, Discord, and OBS, hears your mic + call audio offline, reads your screen in milliseconds, splits clean code into its own sidebar, types solutions smoothly into editors, and never replaces itself with an upstream release.
 
 <p>
   <a href="https://github.com/TechyCSR/OpenCluely/stargazers"><img src="https://img.shields.io/github/stars/TechyCSR/OpenCluely?style=for-the-badge&color=111111&labelColor=000000" alt="GitHub Stars" /></a>
@@ -59,7 +59,7 @@ Compared to the [v1 Electron edition (`v1` branch)](https://github.com/TechyCSR/
 | **Screen Reading** | Full JPEG upload only | **Cursor-Monitor Snap + Region Snip + Native OCR (Windows OCR / Apple Vision) + Vision Fallback** |
 | **AI Providers (BYOK)** | Gemini primary | **7 Providers With Auto Failover** (Gemini, Groq, OpenRouter, OpenAI, Claude, Ollama, Custom) |
 | **Code Workflow** | Inline Markdown blocks | **Dedicated Code Sidebar (Comment-Free) + Auto-Type (`Play` / `Pause` / `End`) + Tap-to-Type** |
-| **Chat & Updates** | In-memory single view, manual updates | **Saved Multi-Chat Sessions (`chats.json`) + Signed In-App Auto-Updater (`v2.0.4+`)** |
+| **Chat & Updates** | In-memory single view, manual updates | **Saved Multi-Chat Sessions (`chats.json`)** (in-app updates are off in this fork) |
 | **Setup & Runtime** | Required Node/Python setup | **Self-contained C++ runtime, silent WebView2 check, bundled Inter font** |
 
 ---
@@ -74,7 +74,7 @@ Compared to the [v1 Electron edition (`v1` branch)](https://github.com/TechyCSR/
 - **Clean Code Sidebar, Auto-Type & Tap-to-Type:** Moves code blocks into a right-hand sidebar stripped of comments. Use humanized **Auto-Type** (with live countdown + `Play`, `Pause`, `End`/`Esc`), or flip on **Tap-to-Type** *(Experimental)* to type one character of the solution per key tap at your own pace. Administrator windows blocked by UIPI fall back to auto-clipboard + `Ctrl+V`.
 - **Saved Multi-Chat Sessions (`< >`):** Every Snap, Snip, Voice turn, Dropped File, and follow-up lands in your active chat. Hop between chats with `< >`, start `+ New Chat`, or wipe an active session anytime.
 - **Drag-and-Drop Solving & Profile Context:** Drop screenshots (`.png`, `.jpg`, `.webp`) or code/text files straight onto the pill or Answer Box, or drop a `.txt`/`.md` resume in Preferences to tailor behavioral answers.
-- **Signed In-App Auto-Updater (`v2.0.4+`):** Checks quietly after startup and keeps a **Check Updates** button right in the Settings header and **Preferences -> About**. When a new version drops, a subtle `i` icon lights up on the pill and an **Install** button shows in Settings (verified with Minisign + rollout control at `server.opencluely.techycsr.dev`, with cancellable downloads and zero settings/key loss across updates).
+- **In-App Updates Off:** This fork does not check upstream's release server, so an upstream release cannot replace your build. Update with `git pull` and a rebuild.
 - **Guide, Logs & Honest UI:** Filterable live logs (`ALL`, `ERROR`, `WARN`, `INFO`) in **Preferences -> Guide & Logs**, plain-English `(i)` tooltips across settings, one-click **Reset Defaults**, and live repo stats in **About**.
 
 ---
@@ -139,7 +139,7 @@ Screen-capture exclusion (`Hide from Screen Share & Recording`) is global on Win
 
 1. On the host, open **Settings -> Stealth & Keys -> Remote Console for Parsec Client**, tick the box, keep or change the **Port**, and copy the generated URL (`http://<host-ip>:47821/?token=...`).
 2. Allow that TCP port in the host firewall for private/LAN networks.
-3. On the Parsec client machine, open the URL in any browser. The console shows live **transcription** (both speakers, including partial captions), the **latest AI answer**, a prompt box to ask the host’s OpenCluely, a button to **auto-type the latest answer on the host**, custom typing, and Start/Stop listening.
+3. On the Parsec client machine, open the URL in any browser. The console shows live **transcription** (both speakers, including partial captions), the **latest AI answer**, a prompt box to ask the host’s OpenCluely, an **Answer last question** button (sends the newest finished sentence from the meeting to the AI), a button to **auto-type the latest answer on the host**, custom typing, and Start/Stop listening.
 4. Leave **Hide from Screen Share & Recording** enabled — neither Meet nor Parsec captures the overlay; the client only uses the console page.
 
 **Audio/transcription best setup on the host:** keep **Sound Input Source = Both** so the host mic (`You`) and host system loopback (`Other`, which carries Meet/Parsec audio) are transcribed locally by OpenCluely. If loopback is silent when a Parsec owner is connected, Parsec muted the host speakers — add `server_admin_mute=0` to the host's Parsec config and restart Parsec (also check the host's default playback device and volume). For real-time word-by-word captions use **Offline Whisper** or **Gemini Live**; **Hex/Handy CLI** engines transcribe only completed turns. Client→host voice works through Parsec microphone passthrough (host sees **Parsec Virtual Microphone**; select it as the host's default recording device if Cluely should hear the client).
@@ -200,10 +200,10 @@ npm run tauri dev
 
 ### Build Local Windows NSIS Setup `.exe`
 
-Because release artifacts enable updater signing (`createUpdaterArtifacts: true`), pass an inline config override when building unsigned installers locally without `TAURI_SIGNING_PRIVATE_KEY`:
+No updater signing key is needed (`createUpdaterArtifacts` is `false`):
 
 ```powershell
-npx tauri build --bundles nsis -c '{"bundle":{"createUpdaterArtifacts":false}}'
+npx tauri build --bundles nsis
 ```
 
 *(For portable CPU compatibility matching release CI, also set `$env:GGML_NATIVE="OFF"; $env:GGML_AVX512="OFF"` before building.)*

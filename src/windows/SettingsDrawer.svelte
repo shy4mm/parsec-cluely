@@ -363,7 +363,7 @@
           <span class="inline-flex items-center rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-2 py-1 text-[10px] font-mono text-emerald-200 shrink-0">
             Installing...
           </span>
-        {:else if onCheckForUpdate}
+        {:else if onCheckForUpdate && updateState?.status !== 'disabled'}
           <button
             type="button"
             disabled={updateState?.status === 'checking'}
@@ -903,6 +903,75 @@
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
                 Higher values wait longer during natural breathing pauses so a question isn't split into two incomplete parts. Gemini Live also uses it to join short spoken pieces into one question.
               </p>
+            {/if}
+          </div>
+
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-1.5 font-medium">
+                  <span>Auto-Answer After Silence</span>
+                  <button type="button" onclick={() => toggleInfo('autoAnswer')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                    <Info class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div class="text-[11px] text-slate-400">Automatically send finished speech to the AI after silence</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.autoAnswerEnabled}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.autoAnswerEnabled = e.currentTarget.checked;
+                  commit(next);
+                }}
+                class="accent-emerald-400 cursor-pointer"
+              />
+            </div>
+            {#if openInfoKey === 'autoAnswer'}
+              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                After a speaker finishes talking and remains silent for the duration below (including Pause Wait Time), OpenCluely joins any buffered sentences and asks the AI automatically. The answer streams to both the host overlay and Remote Console. In Meeting-only mode, your mic also triggers when Sound Input Source is set to Mic Only.
+              </p>
+            {/if}
+            {#if draft.autoAnswerEnabled}
+              <div class="flex items-center justify-between gap-4">
+                <div class="text-[11px] text-slate-300">Silence delay ({draft.autoAnswerSilenceMs} ms)</div>
+                <input
+                  type="range"
+                  min="1000"
+                  max="8000"
+                  step="500"
+                  value={draft.autoAnswerSilenceMs}
+                  oninput={(e) => {
+                    draft.autoAnswerSilenceMs = Number(e.currentTarget.value);
+                  }}
+                  onchange={(e) => {
+                    const next = clonePlain(draft);
+                    next.autoAnswerSilenceMs = Number(e.currentTarget.value);
+                    commit(next);
+                  }}
+                  class="w-36 accent-emerald-400"
+                />
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] text-slate-400">Trigger speakers</div>
+                <DropdownMenu
+                  compact={false}
+                  align="right"
+                  value={draft.autoAnswerSpeakers}
+                  options={[
+                    { id: 'interviewer', label: 'Meeting audio only (Other)' },
+                    { id: 'you', label: 'Host microphone only (You)' },
+                    { id: 'both', label: 'Meeting + Host Mic (Other & You)' },
+                    { id: 'all', label: 'All speakers (Other, You & Client)' },
+                  ]}
+                  onSelect={(id) => {
+                    const next = clonePlain(draft);
+                    next.autoAnswerSpeakers = id as AppSettings['autoAnswerSpeakers'];
+                    commit(next);
+                  }}
+                />
+              </div>
             {/if}
           </div>
 
@@ -1937,7 +2006,7 @@
                     Cancel Download
                   </button>
                 {/if}
-                {#if onCheckForUpdate}
+                {#if onCheckForUpdate && updateState?.status !== 'disabled'}
                   <button
                     type="button"
                     disabled={updateState?.status === 'checking' || updateState?.status === 'downloading' || updateState?.status === 'installing'}

@@ -119,6 +119,7 @@
       <h2>Latest AI answer</h2>
       <div id="answer"><span class="muted">No answer yet.</span></div>
       <div class="row">
+        <button class="primary" id="answerLast">Answer last question</button>
         <button class="primary" id="typeLatest">Type latest answer on host</button>
         <button id="clearAnswer">Clear view</button>
       </div>
@@ -232,7 +233,7 @@
         !(String(line.id).startsWith('live-') && line.speaker === entry.speaker));
       transcript.push(entry);
     } else {
-      const idx = transcript.findIndex((line) => line.id === entry.id);
+      const idx = transcript.findIndex((line) => line.id === entry.id && line.speaker === entry.speaker);
       if (idx >= 0) transcript[idx] = entry;
       else transcript.push(entry);
     }
@@ -310,6 +311,12 @@
       await api('/api/type', { method: 'POST', body: JSON.stringify({ text }) });
     } catch (err) { showBanner('Type failed: ' + err.message); }
   }
+  async function answerLast() {
+    showBanner('');
+    try {
+      await api('/api/answer-last', { method: 'POST' });
+    } catch (err) { showBanner('Answer failed: ' + err.message); }
+  }
   async function typeLatest() {
     if (!lastAnswer.text.trim()) { showBanner('No answer to type yet.'); return; }
     showBanner('');
@@ -329,6 +336,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') sendPrompt();
   });
   $('sendType').addEventListener('click', sendType);
+  $('answerLast').addEventListener('click', answerLast);
   $('typeLatest').addEventListener('click', typeLatest);
   $('startListen').addEventListener('click', () => setListening(true));
   $('stopListen').addEventListener('click', () => setListening(false));

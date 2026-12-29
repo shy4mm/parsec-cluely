@@ -6,11 +6,22 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{info, warn};
 use wasapi::{
     DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat, deinitialize, initialize_mta,
 };
+
+/// WASAPI loopback delivers no packets while nothing plays, so the turn detector never heard
+/// the pause that ends an utterance. After this long without data, feed it silence instead.
+const LOOPBACK_IDLE_GAP: Duration = Duration::from_millis(200);
+
+/// Silence covering `idle`, or nothing while the gap is still ordinary packet jitter.
+fn loopback_silence(idle: Duration) -> Option<Vec<f32>> {
+    (idle >= LOOPBACK_IDLE_GAP)
+        .then(|| vec![0.0; idle.as_millis() as usize * TARGET_SAMPLE_RATE / 1000])
+}
 
 struct RunningWorkers {
     stop: Arc<AtomicBool>,
@@ -203,6 +214,7 @@ fn run_wasapi_loop(
     );
 
     let mut queue = VecDeque::<u8>::with_capacity(16_384);
+    let mut last_fed = Instant::now();
     while !stop.load(Ordering::Acquire) {
         // A timeout is normal (loopback sends no events while nothing plays), but a lost device
         // also sends none, so check the stream after every wake-up, timeout or not.
@@ -224,7 +236,19 @@ fn run_wasapi_loop(
             let _ = audio_client.stop_stream();
             return Err(format!("audio device stopped ({err})"));
         }
-        if !queue.is_empty() {
+        if queue.is_empty() {
+            if source == AudioSourceKind::Loopback
+                && let Some(samples) = loopback_silence(last_fed.elapsed())
+            {
+                last_fed = Instant::now();
+                let _ = tx.send(AudioChunk {
+                    source,
+                    sample_rate: TARGET_SAMPLE_RATE as u32,
+                    samples,
+                });
+            }
+        } else {
+            last_fed = Instant::now();
             let raw: Vec<u8> = queue.drain(..).collect();
             let samples = normalize_pcm_to_16khz_mono(
                 &raw,
@@ -343,6 +367,14 @@ impl Drop for WindowsAudioCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_loopback_is_filled_with_matching_silence() {
+        assert!(loopback_silence(Duration::from_millis(20)).is_none());
+        let fill = loopback_silence(Duration::from_millis(250)).expect("idle gap");
+        assert_eq!(fill.len(), 4_000);
+        assert!(fill.iter().all(|&s| s == 0.0));
+    }
 
     #[test]
     fn a_lost_device_ends_the_stream_with_an_error() {

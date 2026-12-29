@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod auto_answer;
 pub mod config;
 pub mod logger;
 pub mod pipeline;
@@ -311,6 +312,7 @@ fn reset_settings_to_defaults(
     let _ = app.emit("hud:settings-updated", &next);
     restart_listener_with(&app, &state, &next);
     let _ = remote_console::reconcile(&app, &next);
+    auto_answer::on_settings_updated(next.auto_answer_enabled);
     info!("all settings restored to defaults");
     Ok(build_bootstrap_payload(&state))
 }
@@ -387,6 +389,7 @@ fn update_settings(
         warn!(error = %err, "remote console start failed");
         let _ = app.emit("hud:feature-error", &err);
     }
+    auto_answer::on_settings_updated(next.auto_answer_enabled);
     Ok(stealth)
 }
 
@@ -449,6 +452,7 @@ fn stop_auto_watch(app: &AppHandle, state: &AppState) {
 
 fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibilitySnapshot, String> {
     state.panic_generation.fetch_add(1, Ordering::SeqCst);
+    auto_answer::clear();
     // Drop queued audio instead of the graceful drain, which can send speech to a cloud STT.
     let _ = state.pipeline.abort_listening();
     stop_auto_watch(app, state);
@@ -1165,6 +1169,34 @@ async fn ask_ai_prompt(
             preview_prompt: prompt.clone(),
             prompt,
             source: source.unwrap_or_else(|| "chat".to_string()),
+            ocr_elapsed_ms: None,
+            image_jpeg: None,
+        },
+    )
+    .await
+}
+
+/// Auto-answer: submits a finished voice transcript to the AI with the `voice` badge.
+pub(crate) async fn voice_submit_prompt(app: AppHandle, prompt: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
+        return Err(err);
+    }
+    let target_session_id = state
+        .chats
+        .lock()
+        .map(|c| c.active_session_id.clone())
+        .unwrap_or_default();
+    dispatch_answer_prompt(
+        &app,
+        &state,
+        StreamDispatchRequest {
+            session_id: target_session_id,
+            request_id: format!("voice-{}", now_ms()),
+            preview_prompt: prompt.clone(),
+            prompt,
+            source: "voice".to_string(),
             ocr_elapsed_ms: None,
             image_jpeg: None,
         },
@@ -2062,6 +2094,7 @@ pub fn run() {
             let pipeline = Arc::new(PipelineRuntime::new(models_dir));
             pipeline.set_history(chats.active_history_messages());
             remote_console::init(app.handle());
+            auto_answer::init(app.handle());
             if let Err(err) = remote_console::reconcile(app.handle(), &loaded) {
                 warn!(error = %err, "remote console start failed");
             }
