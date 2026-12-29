@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenCluely Remote Console</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #070b10; color: #dbe7f3;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 18px; border-bottom: 1px solid rgba(255,255,255,.08);
+    background: rgba(255,255,255,.02); position: sticky; top: 0; backdrop-filter: blur(8px);
+  }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .02em; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; display: inline-block; }
+  .dot.on { background: #34d399; box-shadow: 0 0 10px #34d399; }
+  .chip {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.12); color: #94a3b8; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .chip.good { color: #a7f3d0; border-color: rgba(52,211,153,.35); }
+  .chip.bad { color: #fecdd3; border-color: rgba(251,113,133,.35); }
+  main {
+    display: grid; grid-template-columns: minmax(280px, 0.95fr) minmax(340px, 1.25fr);
+    gap: 14px; padding: 14px 18px 24px; max-width: 1500px; margin: 0 auto;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section {
+    border: 1px solid rgba(255,255,255,.09); border-radius: 14px;
+    background: rgba(255,255,255,.025); padding: 12px; min-width: 0;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  section h2 {
+    margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+    color: #7dd3fc; font-weight: 600;
+  }
+  #transcript {
+    height: 62vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    padding-right: 4px;
+  }
+  .line {
+    border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 7px 9px;
+    background: rgba(0,0,0,.25); font-size: 13px; white-space: pre-wrap; word-break: break-word;
+  }
+  .line .who { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: #94a3b8; display: block; margin-bottom: 2px; }
+  .line.you .who { color: #6ee7b7; }
+  .line.interviewer .who { color: #fda4af; }
+  .line.live { opacity: .72; border-style: dashed; }
+  #answer {
+    min-height: 240px; max-height: 52vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.08);
+    border-radius: 10px; padding: 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  textarea, input {
+    width: 100%; background: rgba(0,0,0,.35); color: #e2e8f0;
+    border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
+    padding: 8px 10px; font: 13px/1.45 inherit; outline: none; resize: vertical;
+  }
+  textarea:focus, input:focus { border-color: rgba(52,211,153,.55); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.08);
+    color: #e2e8f0; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: .15s ease;
+  }
+  button:hover { background: rgba(255,255,255,.16); }
+  button.primary { background: rgba(52,211,153,.18); border-color: rgba(52,211,153,.4); color: #a7f3d0; }
+  button.primary:hover { background: rgba(52,211,153,.3); }
+  button.danger { background: rgba(251,113,133,.16); border-color: rgba(251,113,133,.4); color: #fecdd3; }
+  button:disabled { opacity: .45; cursor: default; }
+  .muted { color: #7c8ea3; font-size: 11px; }
+  #banner {
+    display: none; margin: 10px 18px 0; padding: 9px 12px; border-radius: 10px;
+    background: rgba(251,113,133,.12); border: 1px solid rgba(251,113,133,.35); color: #fecdd3; font-size: 12px;
+  }
+  #login {
+    max-width: 420px; margin: 12vh auto; padding: 22px; border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); display: none;
+  }
+  #login h2 { margin: 0 0 8px; font-size: 16px; }
+  #login p { color: #94a3b8; font-size: 12px; margin: 0 0 14px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OpenCluely Remote Console</h1>
+  <span class="chip" id="connChip"><span class="dot" id="connDot"></span><span id="connText">connecting…</span></span>
+  <span class="chip" id="listenChip"><span class="dot" id="listenDot"></span><span id="listenText">listening off</span></span>
+  <span class="chip" id="typerChip">typer idle</span>
+  <span style="flex:1"></span>
+  <button id="startListen" class="primary">Start listening</button>
+  <button id="stopListen">Stop listening</button>
+</header>
+<div id="banner"></div>
+
+<div id="login">
+  <h2>Enter console token</h2>
+  <p>Use the token shown in OpenCluely Settings → Stealth &amp; Keys → Remote Console on the host.</p>
+  <div class="row" style="display:grid; gap:8px">
+    <input id="loginToken" type="password" placeholder="Console token" autocomplete="off" />
+    <button class="primary" id="loginBtn">Connect</button>
+  </div>
+</div>
+
+<main id="app">
+  <section>
+    <h2>Live transcription (both sides)</h2>
+    <div id="transcript"><div class="muted">Waiting for speech…</div></div>
+  </section>
+  <div style="display:flex; flex-direction:column; gap:14px; min-width:0">
+    <section>
+      <h2>Latest AI answer</h2>
+      <div id="answer"><span class="muted">No answer yet.</span></div>
+      <div class="row">
+        <button class="primary" id="typeLatest">Type latest answer on host</button>
+        <button id="clearAnswer">Clear view</button>
+      </div>
+      <div class="muted" id="answerMeta"></div>
+    </section>
+    <section>
+      <h2>Ask AI (runs on host)</h2>
+      <textarea id="prompt" rows="3" placeholder="Question or instruction for the host's OpenCluely…"></textarea>
+      <div class="row">
+        <button class="primary" id="sendPrompt">Send prompt</button>
+        <span class="muted">Ctrl+Enter</span>
+      </div>
+      <h2 style="margin-top:6px">Type custom text into host</h2>
+      <textarea id="typeText" rows="2" placeholder="Text to auto-type in the host's focused window"></textarea>
+      <div class="row">
+        <button id="sendType">Type on host</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  let token = params.get('token') || localStorage.getItem('opencluely_token') || '';
+  if (token) localStorage.setItem('opencluely_token', token);
+
+  let transcript = [];
+  let lastAnswer = { text: '', requestId: '', done: false, error: null };
+  let listening = false;
+  let es = null;
+
+  function showBanner(message) {
+    const el = $('banner');
+    if (!message) { el.style.display = 'none'; el.textContent = ''; return; }
+    el.textContent = message;
+    el.style.display = 'block';
+  }
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', 'X-Token': token, ...(options.headers || {}) },
+    });
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function renderTranscript() {
+    const box = $('transcript');
+    box.innerHTML = '';
+    if (!transcript.length) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = 'Waiting for speech…';
+      box.appendChild(empty);
+      return;
+    }
+    for (const line of transcript) {
+      const div = document.createElement('div');
+      div.className = 'line ' + (line.speaker === 'you' ? 'you' : 'interviewer') + (line.isFinal === false ? ' live' : '');
+      const who = document.createElement('span');
+      who.className = 'who';
+      who.textContent = (line.speaker === 'you' ? 'You' : 'Other') + (line.isFinal === false ? ' · live' : '');
+      const text = document.createElement('span');
+      text.textContent = line.text || '';
+      div.appendChild(who);
+      div.appendChild(text);
+      box.appendChild(div);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderAnswer() {
+    const box = $('answer');
+    box.textContent = lastAnswer.text || '';
+    if (!lastAnswer.text) {
+      box.innerHTML = '<span class="muted">No answer yet.</span>';
+    } else {
+      box.scrollTop = box.scrollHeight;
+    }
+    const meta = [];
+    if (lastAnswer.requestId) meta.push('request ' + lastAnswer.requestId);
+    if (lastAnswer.done) meta.push(lastAnswer.error ? 'error: ' + lastAnswer.error : 'done');
+    else if (lastAnswer.text) meta.push('streaming…');
+    $('answerMeta').textContent = meta.join(' · ');
+  }
+
+  function renderStatus() {
+    $('listenDot').className = 'dot' + (listening ? ' on' : '');
+    $('listenChip').className = 'chip' + (listening ? ' good' : '');
+    $('listenText').textContent = listening ? 'listening on' : 'listening off';
+  }
+
+  function setConnected(ok, text) {
+    $('connDot').className = 'dot' + (ok ? ' on' : '');
+    $('connChip').className = 'chip' + (ok ? ' good' : ' bad');
+    $('connText').textContent = text;
+  }
+
+  function upsertTranscript(entry) {
+    if (!entry || !entry.id) return;
+    const livePrefix = String(entry.id).startsWith('live-');
+    if (entry.isFinal) {
+      transcript = transcript.filter((line) =>
+        !(String(line.id).startsWith('live-') && line.speaker === entry.speaker));
+      transcript.push(entry);
+    } else {
+      const idx = transcript.findIndex((line) => line.id === entry.id);
+      if (idx >= 0) transcript[idx] = entry;
+      else transcript.push(entry);
+    }
+    if (transcript.length > 200) transcript = transcript.slice(-200);
+    renderTranscript();
+  }
+
+  function handleEvent(msg) {
+    switch (msg.type) {
+      case 'snapshot':
+        transcript = Array.isArray(msg.transcript) ? msg.transcript : [];
+        if (msg.answer) lastAnswer = msg.answer;
+        listening = !!msg.listening;
+        if (msg.error) showBanner(String(msg.error));
+        renderTranscript(); renderAnswer(); renderStatus();
+        break;
+      case 'transcript':
+        upsertTranscript(msg.data);
+        break;
+      case 'answer':
+        lastAnswer = { text: msg.text || '', requestId: msg.requestId || '', done: !!msg.done, error: msg.error || null };
+        renderAnswer();
+        break;
+      case 'listening':
+        listening = !!msg.enabled;
+        renderStatus();
+        break;
+      case 'typer':
+        if (msg.data) $('typerChip').textContent = 'typer ' + (msg.data.state || 'idle') +
+          (msg.data.totalChars ? ' ' + (msg.data.typedChars || 0) + '/' + msg.data.totalChars : '');
+        break;
+      case 'error':
+        showBanner(msg.message);
+        break;
+    }
+  }
+
+  function connect() {
+    if (!token) { $('login').style.display = 'block'; $('app').classList.add('hidden'); return; }
+    $('login').style.display = 'none';
+    $('app').classList.remove('hidden');
+    if (es) es.close();
+    setConnected(false, 'connecting…');
+    es = new EventSource('/api/events?token=' + encodeURIComponent(token));
+    es.onopen = () => setConnected(true, 'connected');
+    es.onerror = () => setConnected(false, 'disconnected / bad token');
+    es.onmessage = (e) => {
+      try { handleEvent(JSON.parse(e.data)); } catch {}
+    };
+  }
+
+  $('loginBtn').addEventListener('click', () => {
+    token = $('loginToken').value.trim();
+    if (!token) return;
+    localStorage.setItem('opencluely_token', token);
+    history.replaceState(null, '', '/?token=' + encodeURIComponent(token));
+    connect();
+  });
+  $('loginToken').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+  async function sendPrompt() {
+    const prompt = $('prompt').value.trim();
+    if (!prompt) return;
+    showBanner('');
+    try {
+      await api('/api/prompt', { method: 'POST', body: JSON.stringify({ prompt }) });
+      $('prompt').value = '';
+    } catch (err) { showBanner('Prompt failed: ' + err.message); }
+  }
+  async function sendType() {
+    const text = $('typeText').value;
+    if (!text.trim()) return;
+    showBanner('');
+    try {
+      await api('/api/type', { method: 'POST', body: JSON.stringify({ text }) });
+    } catch (err) { showBanner('Type failed: ' + err.message); }
+  }
+  async function typeLatest() {
+    if (!lastAnswer.text.trim()) { showBanner('No answer to type yet.'); return; }
+    showBanner('');
+    try {
+      await api('/api/type', { method: 'POST', body: JSON.stringify({ useLatest: true }) });
+    } catch (err) { showBanner('Type failed: ' + err.message); }
+  }
+  async function setListening(enabled) {
+    showBanner('');
+    try {
+      await api('/api/listening', { method: 'POST', body: JSON.stringify({ enabled }) });
+    } catch (err) { showBanner('Listening change failed: ' + err.message); }
+  }
+
+  $('sendPrompt').addEventListener('click', sendPrompt);
+  $('prompt').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') sendPrompt();
+  });
+  $('sendType').addEventListener('click', sendType);
+  $('typeLatest').addEventListener('click', typeLatest);
+  $('startListen').addEventListener('click', () => setListening(true));
+  $('stopListen').addEventListener('click', () => setListening(false));
+  $('clearAnswer').addEventListener('click', () => {
+    lastAnswer = { text: '', requestId: '', done: false, error: null };
+    renderAnswer();
+  });
+
+  renderTranscript(); renderAnswer(); renderStatus();
+  connect();
+})();
+</script>
+</body>
+</html>

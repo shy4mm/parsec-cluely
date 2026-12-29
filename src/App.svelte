@@ -62,6 +62,7 @@
   });
   let apiKeysConfigured = $state<Record<string, boolean>>({});
   let externalStt = $state<ExternalSttAvailability>({ hex: null, handy: null });
+  let remoteConsoleUrl = $state<string>('');
   let whisperModels = $state<WhisperModelSpec[]>([]);
   let downloadProgress = $state<ModelDownloadProgress | null>(null);
   let appLogs = $state<LogEntry[]>([]);
@@ -317,6 +318,7 @@
       answerOpen = boot.visibility.answerOpen;
       apiKeysConfigured = boot.apiKeysConfigured;
       externalStt = boot.externalStt ?? { hex: null, handy: null };
+      remoteConsoleUrl = boot.remoteConsoleUrl ?? '';
       syncChatsFromBackend(boot.chats, boot.activeChatId);
       bootLoaded = true;
       if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
@@ -496,6 +498,7 @@
         answerOpen = boot.visibility.answerOpen;
         apiKeysConfigured = boot.apiKeysConfigured;
         externalStt = boot.externalStt ?? { hex: null, handy: null };
+        remoteConsoleUrl = boot.remoteConsoleUrl ?? '';
         syncChatsFromBackend(boot.chats, boot.activeChatId);
         bootLoaded = true;
         globalSettingsHotkeyRegistered = await hud.isSettingsShortcutRegistered();
@@ -683,6 +686,7 @@
     {stealth}
     {apiKeysConfigured}
     {externalStt}
+    {remoteConsoleUrl}
     {whisperModels}
     {downloadProgress}
     {profile}
@@ -734,6 +738,7 @@
         stealth = boot.stealth;
         apiKeysConfigured = boot.apiKeysConfigured;
         externalStt = boot.externalStt ?? { hex: null, handy: null };
+        remoteConsoleUrl = boot.remoteConsoleUrl ?? '';
       })}
     onRestartOnboarding={() => void hud.restartOnboarding()}
     onClose={() => void hud.toggleSettings(false)}

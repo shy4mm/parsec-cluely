@@ -54,6 +54,7 @@
     stealth: StealthStatus;
     apiKeysConfigured: Record<string, boolean>;
     externalStt?: ExternalSttAvailability;
+    remoteConsoleUrl?: string;
     whisperModels: WhisperModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
     profile: CandidateProfile;
@@ -97,6 +98,7 @@
     stealth,
     apiKeysConfigured,
     externalStt = { hex: null, handy: null },
+    remoteConsoleUrl = '',
     whisperModels,
     downloadProgress,
     profile,
@@ -1475,6 +1477,88 @@
                   Lower makes the overlay more see-through so text behind it stays readable; higher makes answers easier to read.
                 </p>
               {/if}
+            {/if}
+          </div>
+
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-1.5 font-medium">
+                  <span>Remote Console for Parsec Client</span>
+                  <button type="button" onclick={() => toggleInfo('remoteConsole')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
+                    <Info class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div class="text-[11px] text-slate-400">LAN web console: live transcript, AI answers, and typing into this host — without exposing the overlay to Meet</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.remoteConsoleEnabled}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.remoteConsoleEnabled = e.currentTarget.checked;
+                  commit(next);
+                }}
+                class="accent-emerald-400 cursor-pointer"
+              />
+            </div>
+            {#if openInfoKey === 'remoteConsole'}
+              <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
+                The overlay stays hidden from every screen share (Meet/Parsec capture). Instead, the Parsec client opens the URL below in a browser on its own machine to see the live transcript and AI answer, send prompts, and type text into the host's focused window. Token-protected; keep it on your LAN/VPN and use the Copy button.
+              </p>
+            {/if}
+            <div class="grid grid-cols-2 gap-2">
+              <label class="space-y-1 text-[10px] text-slate-400">
+                <span>Port</span>
+                <input
+                  type="number"
+                  min="1024"
+                  max="65535"
+                  value={draft.remoteConsolePort}
+                  onchange={(e) => {
+                    const next = clonePlain(draft);
+                    next.remoteConsolePort = Math.min(65535, Math.max(1024, Number(e.currentTarget.value) || 47821));
+                    commit(next);
+                  }}
+                  class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
+                />
+              </label>
+              <label class="space-y-1 text-[10px] text-slate-400">
+                <span>Access Token</span>
+                <input
+                  type="text"
+                  value={draft.remoteConsoleToken}
+                  placeholder="auto-generated when enabled"
+                  onchange={(e) => {
+                    const next = clonePlain(draft);
+                    next.remoteConsoleToken = e.currentTarget.value.trim();
+                    commit(next);
+                  }}
+                  class="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 outline-none focus:border-emerald-400/50"
+                />
+              </label>
+            </div>
+            {#if draft.remoteConsoleEnabled}
+              <div class="rounded-lg border border-emerald-400/20 bg-emerald-500/[0.07] p-2.5 space-y-1.5">
+                <div class="text-[10px] uppercase tracking-wider text-emerald-300/90">Open on the Parsec client</div>
+                <div class="flex items-center gap-2">
+                  <code class="flex-1 break-all rounded bg-black/40 px-2 py-1.5 font-mono text-[10px] text-emerald-100">
+                    {remoteConsoleUrl || `http://<host-ip>:${draft.remoteConsolePort}/?token=${draft.remoteConsoleToken}`}
+                  </code>
+                  {#if remoteConsoleUrl && onCopyText}
+                    <button
+                      type="button"
+                      onclick={() => onCopyText?.(remoteConsoleUrl)}
+                      class="rounded-lg bg-white/10 hover:bg-emerald-500/25 px-2.5 py-1.5 text-[10px] font-medium text-slate-200 cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  {/if}
+                </div>
+                <div class="text-[10px] text-slate-400">
+                  Host firewall must allow TCP {draft.remoteConsolePort} on the LAN. The client needs only a browser; nothing extra on the host screen.
+                </div>
+              </div>
             {/if}
           </div>
 

@@ -232,6 +232,9 @@ export interface AppSettings {
   liveWatchEnabled: boolean;
   liveWatchIntervalMs: number;
   parsecInput: boolean;
+  remoteConsoleEnabled: boolean;
+  remoteConsolePort: number;
+  remoteConsoleToken: string;
   stealth: StealthConfig;
   windowGapPx: number;
   routes: ProviderRoute[];

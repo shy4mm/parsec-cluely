@@ -133,6 +133,17 @@ OpenCluely can take its screen and audio input from a Parsec session when the ap
 
 If the Parsec client is closed or minimized, Snap/Auto-Watch reports `Parsec client window not found`; turn **Parsec Remote Input** off to capture local screens again.
 
+### Remote Console (show Cluely to the Parsec client only, never to Google Meet)
+
+Screen-capture exclusion (`Hide from Screen Share & Recording`) is global on Windows: a window visible to Parsec’s host capture is also visible to Google Meet or any other screen share. To keep the host overlay hidden from every capture while still giving the Parsec client full access:
+
+1. On the host, open **Settings -> Stealth & Keys -> Remote Console for Parsec Client**, tick the box, keep or change the **Port**, and copy the generated URL (`http://<host-ip>:47821/?token=...`).
+2. Allow that TCP port in the host firewall for private/LAN networks.
+3. On the Parsec client machine, open the URL in any browser. The console shows live **transcription** (both speakers, including partial captions), the **latest AI answer**, a prompt box to ask the host’s OpenCluely, a button to **auto-type the latest answer on the host**, custom typing, and Start/Stop listening.
+4. Leave **Hide from Screen Share & Recording** enabled — neither Meet nor Parsec captures the overlay; the client only uses the console page.
+
+**Audio/transcription best setup on the host:** keep **Sound Input Source = Both** so the host mic (`You`) and host system loopback (`Other`, which carries Meet/Parsec audio) are transcribed locally by OpenCluely. If loopback is silent when a Parsec owner is connected, Parsec muted the host speakers — add `server_admin_mute=0` to the host's Parsec config and restart Parsec (also check the host's default playback device and volume). For real-time word-by-word captions use **Offline Whisper** or **Gemini Live**; **Hex/Handy CLI** engines transcribe only completed turns. Client→host voice works through Parsec microphone passthrough (host sees **Parsec Virtual Microphone**; select it as the host's default recording device if Cluely should hear the client).
+
 ---
 
 ## Keyboard Shortcuts

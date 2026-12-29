@@ -3,6 +3,7 @@ pub mod config;
 pub mod logger;
 pub mod pipeline;
 pub mod platform;
+pub mod remote_console;
 pub mod skills;
 pub mod stt;
 pub mod updater;
@@ -95,6 +96,8 @@ pub struct AppBootstrapPayload {
     pub api_keys_configured: HashMap<String, bool>,
     /// Detected Hex/Handy CLI binaries for the local-CLI voice engines.
     pub external_stt: crate::stt::external_cli::ExternalSttAvailability,
+    /// LAN URL for the remote console (empty while disabled).
+    pub remote_console_url: String,
     pub chats: Vec<ChatSession>,
     pub active_chat_id: String,
 }
@@ -145,6 +148,7 @@ fn build_bootstrap_payload(state: &AppState) -> AppBootstrapPayload {
             let def = ChatStore::default();
             (def.sessions, def.active_session_id)
         });
+    let remote_console_url = remote_console::lan_url(&settings);
     AppBootstrapPayload {
         os: std::env::consts::OS,
         settings,
@@ -152,6 +156,7 @@ fn build_bootstrap_payload(state: &AppState) -> AppBootstrapPayload {
         visibility: state.coordinator.snapshot(),
         api_keys_configured: key_presence_map(),
         external_stt: crate::stt::external_cli::availability(),
+        remote_console_url,
         chats,
         active_chat_id,
     }
@@ -253,6 +258,7 @@ fn reset_settings_to_defaults(
         .apply_stealth_to_all(&app, &next.stealth)?;
     let _ = app.emit("hud:settings-updated", &next);
     restart_listener_with(&app, &state, &next);
+    let _ = remote_console::reconcile(&app, &next);
     info!("all settings restored to defaults");
     Ok(build_bootstrap_payload(&state))
 }
@@ -287,8 +293,11 @@ fn restart_onboarding(app: AppHandle, state: State<AppState>) -> Result<(), Stri
 fn update_settings(
     app: AppHandle,
     state: State<AppState>,
-    next: AppSettings,
+    mut next: AppSettings,
 ) -> Result<StealthStatus, String> {
+    if next.remote_console_enabled && next.remote_console_token.trim().is_empty() {
+        next.remote_console_token = remote_console::generate_token();
+    }
     save_settings(&app, &next)?;
     let prev = {
         let mut guard = state
@@ -311,6 +320,10 @@ fn update_settings(
     let _ = app.emit("hud:settings-updated", &next);
     if prev.listener_settings_differ(&next) {
         restart_listener_with(&app, &state, &next);
+    }
+    if let Err(err) = remote_console::reconcile(&app, &next) {
+        warn!(error = %err, "remote console start failed");
+        let _ = app.emit("hud:feature-error", &err);
     }
     Ok(stealth)
 }
@@ -543,6 +556,7 @@ fn complete_onboarding(
         .coordinator
         .apply_stealth_to_all(&app, &final_settings.stealth);
     let _ = app.emit("hud:settings-updated", &final_settings);
+    let _ = remote_console::reconcile(&app, &final_settings);
     Ok(())
 }
 
@@ -706,7 +720,7 @@ fn emit_loading_answer_card(
         "source": source,
         "skillId": settings.active_skill,
     });
-    let _ = app.emit_to("answer", "hud:answer-init", payload);
+    let _ = app.emit("hud:answer-init", payload);
 }
 
 fn emit_answer_error_delta(
@@ -738,8 +752,7 @@ fn emit_answer_error_delta(
         error: Some(err.to_string()),
         latency_ms: None,
     };
-    let _ = app.emit_to(
-        "answer",
+    let _ = app.emit(
         "hud:answer-delta",
         SessionDeltaEvent {
             session_id,
@@ -816,7 +829,7 @@ async fn dispatch_answer_prompt(
     if let Some(ms) = req.ocr_elapsed_ms {
         init_payload["ocrElapsedMs"] = serde_json::json!(ms);
     }
-    let _ = app.emit_to("answer", "hud:answer-init", init_payload);
+    let _ = app.emit("hud:answer-init", init_payload);
 
     let target_session_id = req.session_id.clone();
     let request_id_copy = req.request_id.clone();
@@ -864,8 +877,7 @@ async fn dispatch_answer_prompt(
                 {
                     partial_answer.push_str(text);
                 }
-                let _ = app.emit_to(
-                    "answer",
+                let _ = app.emit(
                     "hud:answer-delta",
                     SessionDeltaEvent {
                         session_id: &target_session_id,
@@ -1068,6 +1080,69 @@ async fn ask_ai_prompt(
         },
     )
     .await
+}
+
+/// Remote console: runs an AI prompt on the host and streams the answer to both the host HUD
+/// and connected remote clients.
+pub(crate) async fn remote_submit_prompt(app: AppHandle, prompt: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
+        return Err(err);
+    }
+    let target_session_id = state
+        .chats
+        .lock()
+        .map(|c| c.active_session_id.clone())
+        .unwrap_or_default();
+    dispatch_answer_prompt(
+        &app,
+        &state,
+        StreamDispatchRequest {
+            session_id: target_session_id,
+            request_id: format!("remote-{}", now_ms()),
+            preview_prompt: prompt.clone(),
+            prompt,
+            source: "remote".to_string(),
+            ocr_elapsed_ms: None,
+            image_jpeg: None,
+        },
+    )
+    .await
+}
+
+/// Remote console: types text into the host's focused window with the existing Auto-Type engine.
+pub(crate) async fn remote_type_text(app: AppHandle, text: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    auto_type_text(app, state, text).await
+}
+
+/// Remote console: starts or stops host audio listening.
+pub(crate) fn remote_set_listening(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if enabled {
+        let settings = state
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned".to_string())?
+            .clone();
+        state
+            .pipeline
+            .start_listening(app.clone(), settings.clone())?;
+        if let Err(err) = state
+            .coordinator
+            .open_answer_deck(&app, settings.window_gap_px)
+        {
+            warn!(error = %err, "failed opening answer deck on voice capture start");
+        }
+        let _ = app.emit("hud:listening-changed", true);
+        info!("live audio listening started from remote console");
+    } else {
+        state.pipeline.stop_listening()?;
+        let _ = app.emit("hud:listening-changed", false);
+        info!("live audio listening stopped from remote console");
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1875,7 +1950,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            let loaded = load_settings(app.handle());
+            let mut loaded = load_settings(app.handle());
+            if loaded.remote_console_enabled && loaded.remote_console_token.trim().is_empty() {
+                loaded.remote_console_token = remote_console::generate_token();
+                let _ = save_settings(app.handle(), &loaded);
+            }
             let profile = load_profile(app.handle());
             let chats = load_chats(app.handle());
             let local_data = app
@@ -1892,6 +1971,10 @@ pub fn run() {
 
             let pipeline = Arc::new(PipelineRuntime::new(models_dir));
             pipeline.set_history(chats.active_history_messages());
+            remote_console::init(app.handle());
+            if let Err(err) = remote_console::reconcile(app.handle(), &loaded) {
+                warn!(error = %err, "remote console start failed");
+            }
             app.manage(AppState {
                 settings: Mutex::new(loaded),
                 profile: Mutex::new(profile),

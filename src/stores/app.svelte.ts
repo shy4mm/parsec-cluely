@@ -32,6 +32,7 @@ export interface AppBootstrapPayload {
   visibility: HudVisibilitySnapshot;
   apiKeysConfigured: Record<string, boolean>;
   externalStt?: { hex: string | null; handy: string | null };
+  remoteConsoleUrl?: string;
   chats?: ChatSession[];
   activeChatId?: string;
 }
@@ -50,6 +51,9 @@ export const defaultSettings: AppSettings = {
   liveWatchEnabled: false,
   liveWatchIntervalMs: 2500,
   parsecInput: false,
+  remoteConsoleEnabled: false,
+  remoteConsolePort: 47821,
+  remoteConsoleToken: '',
   stealth: {
     excludeFromCapture: true,
     nonActivating: true,

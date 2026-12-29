@@ -77,6 +77,10 @@ fn default_gemini_live_model() -> String {
     DEFAULT_GEMINI_LIVE_MODEL.to_string()
 }
 
+fn default_remote_console_port() -> u16 {
+    47821
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -100,6 +104,15 @@ pub struct AppSettings {
     /// Snap and Auto-Watch read the Parsec client window instead of the monitor under the cursor.
     #[serde(default)]
     pub parsec_input: bool,
+    /// Host a small LAN web console so a Parsec client can read transcripts/answers and send
+    /// prompts or auto-typed text into this host without exposing the overlay to screen capture.
+    #[serde(default)]
+    pub remote_console_enabled: bool,
+    #[serde(default = "default_remote_console_port")]
+    pub remote_console_port: u16,
+    /// Shared secret required by the remote console API (auto-generated when first enabled).
+    #[serde(default)]
+    pub remote_console_token: String,
     pub stealth: StealthConfig,
     pub window_gap_px: u32,
     pub routes: Vec<ProviderRoute>,
@@ -141,6 +154,9 @@ impl Default for AppSettings {
             live_watch_enabled: false,
             live_watch_interval_ms: 2500,
             parsec_input: false,
+            remote_console_enabled: false,
+            remote_console_port: default_remote_console_port(),
+            remote_console_token: String::new(),
             stealth: StealthConfig::default(),
             window_gap_px: 10,
             routes: vec![
@@ -210,6 +226,9 @@ pub fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     }
     settings.stealth.click_through = false;
     settings.typer_delay_secs = settings.typer_delay_secs.min(15);
+    if settings.remote_console_port < 1024 {
+        settings.remote_console_port = default_remote_console_port();
+    }
     for preset in AppSettings::default().routes {
         if !settings
             .routes
