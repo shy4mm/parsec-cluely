@@ -31,6 +31,7 @@ export interface AppBootstrapPayload {
   stealth: StealthStatus;
   visibility: HudVisibilitySnapshot;
   apiKeysConfigured: Record<string, boolean>;
+  externalStt?: { hex: string | null; handy: string | null };
   chats?: ChatSession[];
   activeChatId?: string;
 }

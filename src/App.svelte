@@ -15,6 +15,7 @@
     CandidateProfile,
     CaptureRect,
     ChatSession,
+    ExternalSttAvailability,
     GitHubRepoStats,
     HudWindowLabel,
     LogEntry,
@@ -60,6 +61,7 @@
     summary: 'Initializing OS stealth...',
   });
   let apiKeysConfigured = $state<Record<string, boolean>>({});
+  let externalStt = $state<ExternalSttAvailability>({ hex: null, handy: null });
   let whisperModels = $state<WhisperModelSpec[]>([]);
   let downloadProgress = $state<ModelDownloadProgress | null>(null);
   let appLogs = $state<LogEntry[]>([]);
@@ -314,6 +316,7 @@
       stealth = boot.stealth;
       answerOpen = boot.visibility.answerOpen;
       apiKeysConfigured = boot.apiKeysConfigured;
+      externalStt = boot.externalStt ?? { hex: null, handy: null };
       syncChatsFromBackend(boot.chats, boot.activeChatId);
       bootLoaded = true;
       if (surface === 'pill' || surface === 'answer' || surface === 'settings') {
@@ -492,6 +495,7 @@
         stealth = boot.stealth;
         answerOpen = boot.visibility.answerOpen;
         apiKeysConfigured = boot.apiKeysConfigured;
+        externalStt = boot.externalStt ?? { hex: null, handy: null };
         syncChatsFromBackend(boot.chats, boot.activeChatId);
         bootLoaded = true;
         globalSettingsHotkeyRegistered = await hud.isSettingsShortcutRegistered();
@@ -678,6 +682,7 @@
     {settings}
     {stealth}
     {apiKeysConfigured}
+    {externalStt}
     {whisperModels}
     {downloadProgress}
     {profile}
@@ -728,6 +733,7 @@
         settings = boot.settings;
         stealth = boot.stealth;
         apiKeysConfigured = boot.apiKeysConfigured;
+        externalStt = boot.externalStt ?? { hex: null, handy: null };
       })}
     onRestartOnboarding={() => void hud.restartOnboarding()}
     onClose={() => void hud.toggleSettings(false)}

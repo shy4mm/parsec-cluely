@@ -16,7 +16,15 @@ export type SttEngineMode =
   | 'groq_whisper'
   | 'deepgram'
   | 'azure_rest'
-  | 'gemini_live';
+  | 'gemini_live'
+  | 'hex'
+  | 'handy'
+  | 'hex_or_handy';
+
+export interface ExternalSttAvailability {
+  hex: string | null;
+  handy: string | null;
+}
 
 export type WhisperModelId = 'base.en.q5_1' | 'small.q5_0' | 'large-v3-turbo-q5_0';
 

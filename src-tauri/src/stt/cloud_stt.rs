@@ -203,6 +203,9 @@ pub async fn transcribe_cloud(
             Ok(body.display_text.unwrap_or_default().trim().to_string())
         }
         SttEngineMode::LocalWhisper => Err("local whisper selected".to_string()),
+        SttEngineMode::Hex | SttEngineMode::Handy | SttEngineMode::HexOrHandy => {
+            Err("external CLI engine selected".to_string())
+        }
         SttEngineMode::GeminiLive => {
             Err("Gemini Live streams audio and does not upload turns".to_string())
         }

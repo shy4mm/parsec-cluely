@@ -35,6 +35,7 @@
     AppSettings,
     AppUpdateState,
     CandidateProfile,
+    ExternalSttAvailability,
     GitHubRepoStats,
     LlmProviderId,
     LogEntry,
@@ -52,6 +53,7 @@
     settings: AppSettings;
     stealth: StealthStatus;
     apiKeysConfigured: Record<string, boolean>;
+    externalStt?: ExternalSttAvailability;
     whisperModels: WhisperModelSpec[];
     downloadProgress: ModelDownloadProgress | null;
     profile: CandidateProfile;
@@ -94,6 +96,7 @@
     settings,
     stealth,
     apiKeysConfigured,
+    externalStt = { hex: null, handy: null },
     whisperModels,
     downloadProgress,
     profile,
@@ -646,6 +649,9 @@
                   { id: 'deepgram', label: 'Deepgram Nova-3' },
                   { id: 'azure_rest', label: 'Azure Speech' },
                   { id: 'gemini_live', label: 'Gemini Live (Real-Time)' },
+                  { id: 'hex', label: 'Hex (Local CLI)' },
+                  { id: 'handy', label: 'Handy (Local CLI)' },
+                  { id: 'hex_or_handy', label: 'Hex or Handy (Auto)' },
                 ]}
                 onSelect={(id) => {
                   const next = clonePlain(draft);
@@ -656,8 +662,33 @@
             </div>
             {#if openInfoKey === 'sttEngine'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                Choose Offline Voice to convert speech to text privately on your PC with zero API cost, or pick a cloud service if you already have a key. Gemini Live streams your audio to Google while you listen, so captions appear as people speak. It uses the Gemini key from the AI Models tab.
+                Choose Offline Voice to convert speech to text privately on your PC with zero API cost, or pick a cloud service if you already have a key. Gemini Live streams your audio to Google while you listen, so captions appear as people speak. It uses the Gemini key from the AI Models tab. Hex / Handy reuse those local dictation apps' models and CLIs to transcribe each finished turn on this machine — the same engine handles your mic ("You") and the Parsec/system audio ("Other").
               </p>
+            {/if}
+            {#if draft.sttEngine === 'hex' || draft.sttEngine === 'handy' || draft.sttEngine === 'hex_or_handy'}
+              <div class="rounded-lg border border-white/10 bg-black/25 px-2.5 py-1.5 space-y-1 text-[10px]">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-300">Hex CLI</span>
+                  <span class="font-mono break-all {externalStt.hex ? 'text-emerald-300' : 'text-slate-500'}">
+                    {externalStt.hex ?? 'Not found'}
+                  </span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-300">Handy CLI</span>
+                  <span class="font-mono break-all {externalStt.handy ? 'text-emerald-300' : 'text-slate-500'}">
+                    {externalStt.handy ?? 'Not found'}
+                  </span>
+                </div>
+                <p class="text-slate-400">
+                  {#if draft.sttEngine === 'hex'}
+                    Transcribes each finished turn from both channels with <code>hex transcribe --json</code> using Hex's selected model. Install a model in Hex first; Live Captions is skipped for CLI engines.
+                  {:else if draft.sttEngine === 'handy'}
+                    Transcribes each finished turn from both channels with <code>handy --transcribe-file --json</code> using Handy's selected model. Install a model in Handy first; Live Captions is skipped for CLI engines.
+                  {:else}
+                    Uses Hex when installed, otherwise Handy. Both audio channels are transcribed by the detected engine; Live Captions is skipped for CLI engines.
+                  {/if}
+                </p>
+              </div>
             {/if}
           </div>
 

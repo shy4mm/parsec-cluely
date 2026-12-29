@@ -10,6 +10,7 @@ use crate::platform::traits::{
 use crate::skills::loader::resolve_system_prompt;
 use crate::skills::profile::CandidateProfile;
 use crate::stt::cloud_stt;
+use crate::stt::external_cli;
 use crate::stt::vad::{AdaptiveRmsVad, SileroVadGgml, TurnAction, TurnDetector, VadScorer};
 use crate::stt::whisper::{WhisperEngine, model_metadata};
 use serde::Serialize;
@@ -257,6 +258,11 @@ impl PipelineRuntime {
                         .to_string(),
                 );
             }
+            mode if external_cli::is_external_engine(mode) => {
+                // Fail fast with an actionable message when Hex/Handy isn't installed instead of
+                // letting every spoken turn fail at transcription time.
+                external_cli::resolve_backend(mode)?;
+            }
             _ => {}
         }
 
@@ -364,6 +370,7 @@ impl PipelineRuntime {
                                         // the worker fall further behind; final turns always run.
                                         // With live captions off there are none at all.
                                         if !settings.live_captions
+                                            || !external_cli::supports_live_captions(settings.stt_engine)
                                             || caption_backlog_too_long(rx.len(), chunk.samples.len())
                                         {
                                             continue;
@@ -827,6 +834,14 @@ async fn transcribe_turn(
                 SttEngineMode::AzureRest,
                 &key,
                 region.as_deref(),
+                &settings.whisper_language,
+                &samples,
+            )
+            .await
+        }
+        SttEngineMode::Hex | SttEngineMode::Handy | SttEngineMode::HexOrHandy => {
+            external_cli::transcribe_external(
+                settings.stt_engine,
                 &settings.whisper_language,
                 &samples,
             )

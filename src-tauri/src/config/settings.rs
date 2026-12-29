@@ -36,6 +36,13 @@ pub enum SttEngineMode {
     AzureRest,
     /// Real-time streaming transcription through the Gemini Live API.
     GeminiLive,
+    /// Local transcription through the Hex desktop dictation CLI (`hex transcribe --json`).
+    Hex,
+    /// Local transcription through the Handy desktop dictation CLI (`handy --transcribe-file --json`).
+    Handy,
+    /// Auto-pick Hex when installed, otherwise Handy, so both audio channels use whichever
+    /// local CLI engine is available on this machine.
+    HexOrHandy,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

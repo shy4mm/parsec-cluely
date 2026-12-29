@@ -94,6 +94,12 @@ export function checkVoiceReadiness(
         };
       }
       return READY_STATUS;
+    case 'hex':
+    case 'handy':
+    case 'hex_or_handy':
+      // Availability is verified by the Rust pre-flight when listening starts; the engine reads
+      // whichever CLI binary is on PATH (Hex first for hex_or_handy).
+      return READY_STATUS;
   }
 }
 

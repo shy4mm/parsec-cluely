@@ -93,6 +93,8 @@ pub struct AppBootstrapPayload {
     pub stealth: StealthStatus,
     pub visibility: HudVisibilitySnapshot,
     pub api_keys_configured: HashMap<String, bool>,
+    /// Detected Hex/Handy CLI binaries for the local-CLI voice engines.
+    pub external_stt: crate::stt::external_cli::ExternalSttAvailability,
     pub chats: Vec<ChatSession>,
     pub active_chat_id: String,
 }
@@ -149,6 +151,7 @@ fn build_bootstrap_payload(state: &AppState) -> AppBootstrapPayload {
         stealth,
         visibility: state.coordinator.snapshot(),
         api_keys_configured: key_presence_map(),
+        external_stt: crate::stt::external_cli::availability(),
         chats,
         active_chat_id,
     }
